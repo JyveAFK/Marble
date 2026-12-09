@@ -3,8 +3,15 @@ extends RefCounted
 ## Builds obstacle pieces (and the start and finish gates) in local space: entry at the
 ## origin, heading +X, right = +Z, floor at y = 0. The generator then places them.
 
-const KINDS := ["peg_board", "diverter_board", "funnel", "wavy_channel",
-	"toggle_alternating", "toggle_one_off", "crossover", "crossover_3way"]
+const KINDS := ["peg_board", "diverter_board", "funnel", "wavy_channel", "s_channel", "wavy_s",
+	"toggle_alternating", "toggle_one_off", "crossover", "crossover_3way",
+	"crossover_4way", "crossover_5way", "crossover_6way"]
+## How often each kind turns up relative to the others (1 when not listed). The seed still
+## scales every kind, so some tracks have none of a kind and some have several.
+const KIND_BIAS := {"diverter_board": 1.8, "wavy_channel": 1.6, "s_channel": 0.55, "wavy_s": 0.55,
+	"crossover_4way": 0.5, "crossover_5way": 0.4, "crossover_6way": 0.35}
+## Chance that a track has none of a kind (TrackGenerator.ZERO_WEIGHT_CHANCE when not listed).
+const KIND_ZERO_CHANCE := {"diverter_board": 0.1, "wavy_channel": 0.1}
 
 const HW := TrackConst.CHANNEL_HALF_WIDTH
 ## Distance from a board wall to the nearest peg centre: wide enough for a marble to roll
@@ -14,21 +21,42 @@ const PEG_WALL_GAP := 0.95
 
 static func build(kind: String, rng: RandomNumberGenerator) -> PieceSpec:
 	var spec: PieceSpec
-	match kind:
-		"peg_board", "diverter_board":
-			spec = _board(kind, rng)
-		"funnel":
-			spec = _funnel(rng)
-		"wavy_channel":
-			spec = _wavy(rng)
-		"toggle_alternating", "toggle_one_off", "crossover", "crossover_3way":
-			spec = _multi_route(kind, rng)
-		_:
-			push_error("Unknown obstacle %s" % kind)
-			return null
+	if is_multi_route(kind):
+		spec = _multi_route(kind, rng)
+	else:
+		match kind:
+			"peg_board", "diverter_board":
+				spec = _board(kind, rng)
+			"funnel":
+				spec = _funnel(rng)
+			"wavy_channel":
+				spec = _wavy(rng)
+			"s_channel", "wavy_s":
+				spec = _s_shape(kind, rng)
+			_:
+				push_error("Unknown obstacle %s" % kind)
+				return null
 	spec.kind = kind
 	spec.family = "obstacle"
 	return spec
+
+
+static func is_multi_route(kind: String) -> bool:
+	return kind.begins_with("toggle_") or kind.begins_with("crossover")
+
+
+## Number of routes through a toggle or crossover.
+static func route_count(kind: String) -> int:
+	match kind:
+		"crossover_3way":
+			return 3
+		"crossover_4way":
+			return 4
+		"crossover_5way":
+			return 5
+		"crossover_6way":
+			return 6
+	return 2
 
 
 ## Callable that holds each segment's value, blending across boundaries over `blend` metres.
@@ -59,10 +87,33 @@ static func _straight(start: Vector3, heading: float, length: float, grade: Call
 
 # --- Peg board and diverter board -------------------------------------------------------
 
+## Peg boards come in four sizes; diverter boards hold 1 to 5 diverters.
+const PEG_VARIANTS := ["standard", "long", "wide", "long_wide"]
+const PEG_VARIANT_WEIGHTS := [2.0, 1.0, 1.0, 1.0]
+
+
 static func _board(kind: String, rng: RandomNumberGenerator) -> PieceSpec:
 	var base := TrackConst.base_grade()
 	var bh := rng.randf_range(2.1, 2.5)
 	var lb := rng.randf_range(8.0, 14.0)
+	var variant := "standard"
+	var count := 0
+	var spacing := 0.0
+	var alpha := 0.0
+	var ls := 0.0
+	if kind == "peg_board":
+		variant = PEG_VARIANTS[rng.rand_weighted(PackedFloat32Array(PEG_VARIANT_WEIGHTS))]
+		if variant.ends_with("wide"):
+			bh = rng.randf_range(2.9, 3.5)
+		if variant.begins_with("long"):
+			lb = rng.randf_range(17.0, 25.0)
+	else:
+		# The board is sized to fit exactly the number of diverters picked.
+		count = rng.randi_range(1, 5)
+		spacing = rng.randf_range(2.6, 3.4)
+		alpha = deg_to_rad(rng.randf_range(25.0, 35.0))
+		ls = (2.0 * bh - 1.5) / cos(alpha)
+		lb = maxf(4.0, 0.8 + float(count - 1) * spacing + ls * sin(alpha) + 0.8)
 	var g_board := deg_to_rad(rng.randf_range(12.0, 18.0) if kind == "peg_board" else rng.randf_range(10.0, 14.0))
 	var segs_hw := [[4.5, HW], [lb + 3.0, bh], [4.5, HW]]
 	var segs_g := [[4.5, base], [lb + 3.0, g_board], [4.5, base]]
@@ -88,16 +139,12 @@ static func _board(kind: String, rng: RandomNumberGenerator) -> PieceSpec:
 			row += 1
 			s += dy
 		spec.parts.append({"type": "pegs", "items": items, "radius": 0.09, "height": 0.5, "color": "peg"})
-		spec.params = {"half_width": bh, "board_len": lb, "pegs": items.size(), "spacing": dx}
+		spec.params = {"variant": variant, "half_width": bh, "board_len": lb, "pegs": items.size(), "spacing": dx}
 		spec.camera_hint = "side"
 	else:
-		var spacing := rng.randf_range(2.6, 3.4)
-		var alpha := deg_to_rad(rng.randf_range(25.0, 35.0))
 		var side := -1.0 if rng.randf() < 0.5 else 1.0
-		var ls := (2.0 * bh - 1.5) / cos(alpha)
 		var s := b0 + 0.8
-		var count := 0
-		while s + ls * sin(alpha) < b1 - 0.5:
+		for i in count:
 			var sc := s + ls * 0.5 * sin(alpha)
 			var f := spec.path.sample(sc)
 			var inward: Vector3 = -f.right * side
@@ -107,7 +154,6 @@ static func _board(kind: String, rng: RandomNumberGenerator) -> PieceSpec:
 			spec.add_box(Transform3D(Basis(d, u, d.cross(u)), center), Vector3(ls, 0.4, 0.1), "diverter", "diverter")
 			side = -side
 			s += spacing
-			count += 1
 		spec.params = {"half_width": bh, "board_len": lb, "diverters": count}
 		spec.camera_hint = "overhead"
 	spec.finish_local(0.0)
@@ -139,15 +185,56 @@ static func _wavy(rng: RandomNumberGenerator) -> PieceSpec:
 	return spec
 
 
+# --- S-shape and wavy S-shape -------------------------------------------------------------
+
+## A big banked S (out one way, back the other, leaving on the entry heading). The wavy
+## version adds a quick side-to-side wiggle and a bumpy floor on top of the S.
+static func _s_shape(kind: String, rng: RandomNumberGenerator) -> PieceSpec:
+	var base := TrackConst.base_grade()
+	var wavy := kind == "wavy_s"
+	var length := rng.randf_range(26.0, 38.0) if wavy else rng.randf_range(20.0, 30.0)
+	var dir := -1.0 if rng.randf() < 0.5 else 1.0
+	var dev := deg_to_rad(rng.randf_range(60.0, 85.0))
+	var k0 := dev * PI / length
+	var bmax := deg_to_rad(rng.randf_range(18.0, 26.0))
+	var waves := 0
+	var kw := 0.0
+	var bw := 0.0
+	var bumps := 0
+	var amp := 0.0
+	if wavy:
+		waves = rng.randi_range(5, 8)
+		kw = deg_to_rad(rng.randf_range(10.0, 18.0)) * PI * float(waves) / length
+		bw = deg_to_rad(rng.randf_range(8.0, 14.0))
+		bumps = rng.randi_range(4, 7)
+		amp = deg_to_rad(rng.randf_range(4.0, 8.0))
+	var peak := deg_to_rad(rng.randf_range(TrackConst.BASE_GRADE_DEG, TrackConst.BASE_GRADE_DEG + 2.0))
+	var curv := func(s: float) -> float:
+		return dir * k0 * sin(TAU * s / length) + kw * sin(TAU * waves * s / length)
+	var grade := func(s: float) -> float:
+		var g := base + (peak - base) * TrackConst.plateau(s / length, 0.25)
+		return g + amp * 0.5 * (1.0 - cos(TAU * bumps * s / length))
+	var bank := func(s: float) -> float:
+		return dir * bmax * sin(TAU * s / length) + bw * sin(TAU * waves * s / length)
+	var spec := PieceSpec.new()
+	spec.path = CurveBuilder.integrate(Vector3.ZERO, 0.0, length, curv, grade, bank, _const(HW))
+	spec.add_channel(spec.path, kind)
+	spec.finish_local(TrackConst.heading_of(spec.path.tangents[spec.path.size() - 1]))
+	spec.est_time = spec.length / TrackConst.SPEED_WAVY
+	spec.params = {"deviation_deg": rad_to_deg(dev), "waves": waves, "bumps": bumps}
+	return spec
+
+
 # --- Funnel spiral -----------------------------------------------------------------------
 
 static func _funnel(rng: RandomNumberGenerator) -> PieceSpec:
 	var g := TrackConst.base_grade()
-	var rp := rng.randf_range(3.0, 4.0)
+	var rp := rng.randf_range(3.2, 4.2)
 	# The rim sits exactly at the entry chute's outer wall, so the two walls meet with no gap.
 	var rim := rp + HW
-	var k := rng.randf_range(0.45, 0.6)
-	var gf := deg_to_rad(rng.randf_range(TrackConst.BASE_GRADE_DEG + 1.0, TrackConst.BASE_GRADE_DEG + 2.5))
+	# A shallow cone and a gentle spiral grade, so marbles circle for longer before the hole.
+	var k := rng.randf_range(0.28, 0.36)
+	var gf := deg_to_rad(rng.randf_range(TrackConst.BASE_GRADE_DEG - 0.4, TrackConst.BASE_GRADE_DEG + 0.6))
 	var tg := tan(gf)
 	var c := tg / sqrt(k * k - tg * tg)
 	var rh := 0.6
@@ -218,7 +305,7 @@ static func _funnel(rng: RandomNumberGenerator) -> PieceSpec:
 	spec.bounds.append({"pos": center, "radius": rim + TrackConst.WALL_THICKNESS,
 		"ylo": y_hole - 0.3, "yhi": e.y + TrackConst.BODY_ABOVE, "progress": lc})
 	spec.finish_local(phi)
-	spec.est_time = spec.length / TrackConst.SPEED_FUNNEL + 2.0
+	spec.est_time = spec.length / TrackConst.SPEED_FUNNEL + 4.0
 	spec.camera_hint = "overhead"
 	spec.params = {"radius": rim, "turns": (psi - psi0) / TAU, "cone_slope": k, "exit_turn_deg": rad_to_deg(phi)}
 	return spec
@@ -228,14 +315,15 @@ static func _funnel(rng: RandomNumberGenerator) -> PieceSpec:
 
 static func _multi_route(kind: String, rng: RandomNumberGenerator) -> PieceSpec:
 	var base := TrackConst.base_grade()
-	var n := 3 if kind == "crossover_3way" else 2
+	var n := route_count(kind)
 	var hwr := TrackConst.ROUTE_HALF_WIDTH
 	var lanes: Array = []
 	for i in n:
 		lanes.append((float(i) - float(n - 1) * 0.5) * TrackConst.ROUTE_SPACING)
 	var big: float = lanes[n - 1] + hwr
 	var l_in := 2.5
-	var l_w := 3.0 if n == 2 else 3.5
+	# Wider troughs get a longer run-in, so marbles have room to drift across to their lane.
+	var l_w := 3.0 if n == 2 else 3.5 + float(n - 3)
 	var l_p := 1.0
 	var g_trough := deg_to_rad(TrackConst.BASE_GRADE_DEG + 2.5)
 	var hw_in := piecewise([[l_in + l_w * 0.5, HW], [l_w * 0.5 + l_p, big]], l_w)
@@ -250,20 +338,13 @@ static func _multi_route(kind: String, rng: RandomNumberGenerator) -> PieceSpec:
 	var perm: Array = []
 	var ns: Array = []
 	var ne: Array = []
-	var bulge: Array = [0.0, 0.0, 0.0]
+	var bulge: Array = []
+	bulge.resize(n)
+	bulge.fill(0.0)
 	var mode := "none"
 	var initial := 0
 	var long_route := -1
 	match kind:
-		"crossover":
-			ls = 2.6
-			lx = 2.0 * ls + rng.randf_range(6.0, 9.0)
-			perm = [1, 0]; ns = [0, 1]; ne = [1, 0]
-		"crossover_3way":
-			ls = 3.4
-			lx = 2.0 * ls + rng.randf_range(7.0, 10.0)
-			perm = [2, 1, 0]; ns = [0, 1, 2]; ne = [2, 1, 0]
-			mode = "sweep"
 		"toggle_alternating":
 			lx = rng.randf_range(8.0, 12.0)
 			perm = [0, 1]; ns = [0, 0]; ne = [0, 0]
@@ -278,6 +359,24 @@ static func _multi_route(kind: String, rng: RandomNumberGenerator) -> PieceSpec:
 			bulge[long_route] = rng.randf_range(1.4, 2.4)
 			mode = "one_off"
 			initial = long_route
+		_:
+			# Every lane crosses to the mirror lane. Route i first drops i steps, then
+			# n-1-i steps at the end, so crossing routes are always a step apart in height.
+			var span: float = lanes[n - 1] - lanes[0]
+			ls = 2.6 if n == 2 else 1.7 * float(n - 1)
+			if n == 2:
+				lx = 2.0 * ls + rng.randf_range(6.0, 9.0)
+			elif n == 3:
+				lx = 2.0 * ls + rng.randf_range(7.0, 10.0)
+			else:
+				lx = 2.0 * ls + rng.randf_range(5.0, 8.0) + span
+			for r in n:
+				perm.append(n - 1 - r)
+				ns.append(r)
+				ne.append(n - 1 - r)
+			# Marbles are sent down the routes in turn (no visible gate): 2 lanes alternate,
+			# 3 lanes sweep 1,2,3,2,1..., 4-6 lanes take each route in order.
+			mode = "alternate" if n == 2 else ("sweep" if n == 3 else "cycle")
 	var lm := lx - 2.0 * ls
 
 	# Horizontal shape of each route, then its height profile.
@@ -360,15 +459,12 @@ static func _finish_multi(kind: String, full_routes: Array, trough_in: TrackPath
 		spec.add_channel(sections[i], "route%d" % i, true, true, "route")
 	spec.add_channel(trough_out, "track", true, true, "trough")
 	if mode != "none":
-		var gates := []
+		# No gate to see: the switch is an invisible router that hands each arriving marble
+		# its route (TrackFlow steers it there). Sensors on each route count who went where.
 		var triggers := []
 		for sec in sections:
-			# Right at the route mouth, so a marble meeting a closed gate is still in the
-			# open trough and can roll across to the open route.
-			gates.append(sec.xform_at(0.12, 0.28))
 			triggers.append(sec.xform_at(1.8, 0.4))
-		spec.parts.append({"type": "switch", "mode": mode, "initial": initial, "gates": gates,
-			"gate_size": Vector3(0.12, 0.56, TrackConst.ROUTE_HALF_WIDTH * 2.0),
+		spec.parts.append({"type": "switch", "mode": mode, "initial": initial,
 			"triggers": triggers, "trigger_size": Vector3(0.5, 0.8, TrackConst.ROUTE_HALF_WIDTH * 2.0)})
 	spec.finish_local(0.0)
 	var total := 0.0

@@ -3,6 +3,9 @@ extends Camera3D
 ## Chase camera for the race: sits behind and above the watched marble, lined up with the
 ## track direction there, and eases between marbles when you switch. Overview frames the
 ## whole track.
+##
+## Drag with any mouse button (or a finger) to orbit around the marble or the track, the
+## mouse wheel zooms, and a double click puts the camera back behind the marble.
 
 enum Mode { FOLLOW, OVERVIEW }
 
@@ -12,6 +15,12 @@ const LOOK_AHEAD := 1.5
 ## Higher = snappier follow.
 const POS_SMOOTH := 4.0
 const DIR_SMOOTH := 3.0
+## Radians of orbit per pixel dragged.
+const ORBIT_SPEED := 0.008
+const PITCH_MIN := -0.35
+const PITCH_MAX := 1.0
+const ZOOM_MIN := 0.5
+const ZOOM_MAX := 3.0
 
 var mode := Mode.FOLLOW
 var flow: TrackFlow
@@ -20,6 +29,10 @@ var _dir := Vector3.RIGHT
 var _pos := Vector3.ZERO
 var _bounds := AABB()
 var _snap := true
+## Orbit set by dragging: yaw around the vertical, pitch up or down, and zoom.
+var _yaw := 0.0
+var _pitch := 0.0
+var _zoom := 1.0
 
 
 func _ready() -> void:
@@ -45,6 +58,44 @@ func toggle_overview() -> void:
 	_snap = mode == Mode.FOLLOW
 
 
+func reset_orbit() -> void:
+	_yaw = 0.0
+	_pitch = 0.0
+	_zoom = 1.0
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		var mm := event as InputEventMouseMotion
+		if mm.button_mask != 0:
+			_orbit(mm.relative)
+	elif event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if not mb.pressed:
+			return
+		if mb.double_click:
+			reset_orbit()
+		elif mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+			_zoom = clampf(_zoom / 1.1, ZOOM_MIN, ZOOM_MAX)
+		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			_zoom = clampf(_zoom * 1.1, ZOOM_MIN, ZOOM_MAX)
+
+
+func _orbit(rel: Vector2) -> void:
+	_yaw -= rel.x * ORBIT_SPEED
+	_pitch = clampf(_pitch + rel.y * ORBIT_SPEED, PITCH_MIN, PITCH_MAX)
+
+
+## Turns a camera offset (camera minus the point it looks at) by the drag orbit.
+func _orbited(offset: Vector3) -> Vector3:
+	var v := offset.rotated(Vector3.UP, _yaw)
+	var flat := Vector3(v.x, 0.0, v.z)
+	if flat.length() > 0.001:
+		var el := clampf(atan2(v.y, flat.length()) + _pitch, -0.2, 1.45)
+		v = (flat.normalized() * cos(el) + Vector3.UP * sin(el)) * v.length()
+	return v * _zoom
+
+
 func _process(delta: float) -> void:
 	if mode == Mode.OVERVIEW:
 		_overview()
@@ -66,9 +117,10 @@ func _process(delta: float) -> void:
 		_snap = false
 	else:
 		_pos = _pos.lerp(want, 1.0 - exp(-POS_SMOOTH * delta))
-	var look := mpos + _dir * LOOK_AHEAD
-	if _pos.distance_to(look) > 0.01:
-		look_at_from_position(_pos, look, Vector3.UP)
+	var look := mpos + _dir * LOOK_AHEAD * maxf(cos(_yaw), 0.0)
+	var cam_pos := mpos + _orbited(_pos - mpos)
+	if cam_pos.distance_to(look) > 0.01:
+		look_at_from_position(cam_pos, look, Vector3.UP)
 
 
 func _overview() -> void:
@@ -78,5 +130,5 @@ func _overview() -> void:
 	var c := box.get_center()
 	var r := box.size.length() * 0.5
 	var dist := r / tan(deg_to_rad(fov) * 0.5) * 0.95
-	look_at_from_position(c + Vector3(0.55, 0.75, 1.0).normalized() * dist, c, Vector3.UP)
-	far = maxf(far, dist * 3.0)
+	look_at_from_position(c + _orbited(Vector3(0.55, 0.75, 1.0).normalized() * dist), c, Vector3.UP)
+	far = maxf(far, dist * 3.0 * _zoom)

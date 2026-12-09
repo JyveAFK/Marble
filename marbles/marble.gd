@@ -21,15 +21,11 @@ const IMPACT_MIN_SPEED := 0.45
 ## Seconds between two impact sounds of the same kind from one marble.
 const IMPACT_COOLDOWN := 0.05
 
-## True while touching the track (not just another marble): drives the rolling sound.
+## True while touching the track (not just another marble).
 var on_track := false
-## Set by the race: false keeps the rolling loop quiet (before the start).
-var sound_enabled := true
 
 static var _physics_material: PhysicsMaterial
 
-var _roll: AudioStreamPlayer3D
-var _roll_level := 0.0
 var _prev_v := Vector3.ZERO
 var _prev_contacts := {}
 var _cooldown := {}
@@ -77,32 +73,6 @@ func _build() -> void:
 	mi.mesh = mesh
 	mi.material_override = make_material(color)
 	add_child(mi)
-	_roll = AudioStreamPlayer3D.new()
-	_roll.name = "Roll"
-	_roll.bus = &"SFX"
-	_roll.stream = SoundBank.roll_loop()
-	_roll.unit_size = 4.0
-	_roll.max_distance = 40.0
-	_roll.volume_db = -80.0
-	_roll.max_polyphony = 1
-	add_child(_roll)
-
-
-func _ready() -> void:
-	if _roll.stream != null:
-		_roll.play(randf() * 1.9)
-
-
-func _process(delta: float) -> void:
-	if _roll == null:
-		return
-	var speed := linear_velocity.length()
-	var want := 0.0
-	if sound_enabled and on_track:
-		want = pow(clampf(speed / 5.0, 0.0, 1.0), 0.8)
-	_roll_level = lerpf(_roll_level, want, 1.0 - exp(-12.0 * delta))
-	_roll.volume_db = linear_to_db(maxf(_roll_level * 0.7, 0.0001))
-	_roll.pitch_scale = clampf(0.7 + speed * 0.09, 0.7, 1.6)
 
 
 func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:

@@ -28,6 +28,8 @@ static func build(spec: PieceSpec, index: int, alt_color := false) -> TrackPiece
 				_box(piece, body, part.xform, part.size, part.color, part.role)
 			"pegs":
 				_pegs(piece, body, part)
+			"ridges":
+				_ridges(piece, body, part)
 			"marker":
 				var m := Marker3D.new()
 				m.name = part.name
@@ -135,6 +137,53 @@ static func _pegs(piece: Node3D, body: StaticBody3D, part: Dictionary) -> void:
 	piece.add_child(mmi)
 
 
+## Ridges or bumps on the inner side of a curve: rounded strips lying across the floor,
+## or half-buried balls, mostly sunk into the floor so only a low bump shows.
+static func _ridges(piece: Node3D, body: StaticBody3D, part: Dictionary) -> void:
+	var r: float = part.radius
+	var mesh: Mesh
+	var shape: Shape3D
+	if part.style == "bumps":
+		var sm := SphereMesh.new()
+		sm.radius = r
+		sm.height = r * 2.0
+		sm.radial_segments = 12
+		sm.rings = 6
+		mesh = sm
+		var ss := SphereShape3D.new()
+		ss.radius = r
+		shape = ss
+	else:
+		var cm := CylinderMesh.new()
+		cm.top_radius = r
+		cm.bottom_radius = r
+		cm.height = part.length
+		cm.radial_segments = 10
+		cm.rings = 1
+		mesh = cm
+		var cs := CylinderShape3D.new()
+		cs.radius = r
+		cs.height = part.length
+		shape = cs
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = part.items.size()
+	for i in part.items.size():
+		var xf: Transform3D = part.items[i]
+		mm.set_instance_transform(i, xf)
+		var col := CollisionShape3D.new()
+		col.shape = shape
+		col.transform = xf
+		col.set_meta("sfx", "peg")
+		body.add_child(col)
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = "Ridges"
+	mmi.multimesh = mm
+	mmi.material_override = TrackMaterials.get_material(part.color)
+	piece.add_child(mmi)
+
+
 static func _area(xf: Transform3D, size: Vector3) -> Area3D:
 	var area := Area3D.new()
 	area.transform = xf
@@ -151,32 +200,11 @@ static func _switch(piece: Node3D, part: Dictionary) -> void:
 	var sw := RouteSwitch.new()
 	sw.name = "Switch"
 	piece.add_child(sw)
-	var gates: Array[Node3D] = []
 	var sensors: Array[Area3D] = []
-	var size: Vector3 = part.gate_size
-	for i in part.gates.size():
-		var gate := AnimatableBody3D.new()
-		gate.name = "Gate%d" % (i + 1)
-		gate.sync_to_physics = false
-		gate.transform = part.gates[i]
-		var mesh := BoxMesh.new()
-		mesh.size = size
-		var mi := MeshInstance3D.new()
-		mi.mesh = mesh
-		mi.material_override = TrackMaterials.get_material("switch")
-		gate.add_child(mi)
-		var shape := BoxShape3D.new()
-		shape.size = size
-		var cs := CollisionShape3D.new()
-		cs.name = "Shape"
-		cs.shape = shape
-		cs.set_meta("sfx", "switch")
-		gate.add_child(cs)
-		sw.add_child(gate)
-		gates.append(gate)
+	for i in part.triggers.size():
 		var sensor := _area(part.triggers[i], part.trigger_size)
 		sensor.name = "Sensor%d" % (i + 1)
 		sw.add_child(sensor)
 		sensors.append(sensor)
-	sw.setup(part.mode, part.initial, gates, sensors)
+	sw.setup(part.mode, part.initial, part.triggers.size(), sensors)
 	(piece as TrackPiece).route_switch = sw

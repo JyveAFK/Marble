@@ -8,8 +8,8 @@ with this script. Re-run it to rebuild the files after tweaking a recipe:
     python3 tools/audio/make_sounds.py          # needs numpy; ffmpeg for the .ogg music
 
 Writes audio/sfx/*.wav (mono, 16-bit, 44.1 kHz) and audio/music/race_loop.ogg.
-Loops (roll, music) are written so their end joins their start without a click; the
-roll loop also carries a WAV 'smpl' loop chunk so Godot's importer detects the loop.
+The music loop is written so its end joins its start without a click. There is no rolling loop: it
+was removed because the constant noise got annoying.
 """
 
 import os
@@ -109,19 +109,6 @@ def _add_smpl_loop(path, frames):
 
 
 # --- sound recipes ---------------------------------------------------------------------
-
-def roll_loop():
-    """Plastic marble rolling on a plastic channel: a soft band of rumble with a faint
-    gritty texture. Seamless (built in the frequency domain over the whole loop)."""
-    n = int(2.0 * SR)
-    noise = rng.standard_normal(n)
-    body = fft_band(noise, 90, 900, tilt=-0.8)
-    grit = fft_band(rng.standard_normal(n), 1800, 5000) * 0.08
-    # Slow wobble, a whole number of cycles so the loop joins.
-    t = np.arange(n) / SR
-    wob = 1.0 + 0.15 * np.sin(2 * np.pi * 3.0 * t) + 0.08 * np.sin(2 * np.pi * 7.5 * t + 1.0)
-    return normalize((body + grit) * wob, -3.0)
-
 
 def clack(variant):
     """Marble against marble: bright, very short, slightly glassy."""
@@ -326,7 +313,6 @@ def race_music():
 
 
 def main():
-    write_wav("roll_loop.wav", roll_loop(), loop=True)
     for i in range(3):
         write_wav(f"clack_{i + 1}.wav", clack(i))
     for i in range(2):

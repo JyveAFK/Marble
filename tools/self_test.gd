@@ -51,35 +51,62 @@ func _init() -> void:
 					bowl_ok = false
 	check(bowl_ok, "funnel bowls sit at their entry chute's height after placement")
 
-	# Route switch sequences.
+	# Route switch sequences: each arriving marble is handed the next route.
 	var sw := RouteSwitch.new()
-	var seq := []
 	sw.mode = "sweep"
 	sw.route_count = 3
 	sw.open_route = 0
-	for i in 8:
-		seq.append(sw.open_route + 1)
-		sw.marble_passed(sw.open_route)
-	check(seq == [1, 2, 3, 2, 1, 2, 3, 2], "three-way switch sweeps 1,2,3,2,1,2,3,2 (got %s)" % [seq])
+	check(_routes(sw, 8) == [0, 1, 2, 1, 0, 1, 2, 1], "three-way switch sweeps 1,2,3,2,1,2,3,2")
+	sw.free()
+	sw = RouteSwitch.new()
 	sw.mode = "one_off"
-	sw.route_count = 2
 	sw.open_route = 1
-	seq = []
-	for i in 4:
-		seq.append(sw.open_route)
-		sw.marble_passed(sw.open_route)
-	check(seq == [1, 0, 0, 0], "one-off toggle flips once (got %s)" % [seq])
+	check(_routes(sw, 4) == [1, 0, 0, 0], "one-off toggle flips once")
+	sw.free()
+	sw = RouteSwitch.new()
 	sw.mode = "alternate"
-	sw.open_route = 0
-	seq = []
-	for i in 4:
-		seq.append(sw.open_route)
-		sw.marble_passed(sw.open_route)
-	check(seq == [0, 1, 0, 1], "alternating toggle flips every marble (got %s)" % [seq])
+	check(_routes(sw, 4) == [0, 1, 0, 1], "alternating toggle flips every marble")
+	sw.free()
+	sw = RouteSwitch.new()
+	sw.mode = "cycle"
+	sw.route_count = 5
+	check(_routes(sw, 7) == [0, 1, 2, 3, 4, 0, 1], "five-lane crossover sends marbles down each lane in turn")
+
+	# Every obstacle kind builds, and multi-lane crossovers have one route per lane and
+	# no gate parts (the switch is invisible).
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var kinds_ok := true
+	for k in ObstacleBuilder.KINDS:
+		var spec := ObstacleBuilder.build(k, rng)
+		if spec == null or spec.path.size() < 2:
+			kinds_ok = false
+			print("    %s did not build" % k)
+			continue
+		if ObstacleBuilder.is_multi_route(k):
+			if spec.routes.size() != ObstacleBuilder.route_count(k):
+				kinds_ok = false
+				print("    %s has %d routes" % [k, spec.routes.size()])
+			for part in spec.parts:
+				if part.type == "switch" and part.has("gates"):
+					kinds_ok = false
+	check(kinds_ok, "every obstacle kind builds (crossovers up to 6 lanes, no gates)")
+	var div := {}
+	for i in 60:
+		var spec := ObstacleBuilder.build("diverter_board", rng)
+		div[spec.params.diverters] = true
+	check(div.size() == 5 and div.has(1) and div.has(5), "diverter boards come with 1 to 5 diverters (got %s)" % [div.keys()])
 	sw.free()
 
 	print("RESULT: %s" % ("PASS" if failures == 0 else "FAIL (%d)" % failures))
 	quit(0 if failures == 0 else 1)
+
+
+func _routes(sw: RouteSwitch, n: int) -> Array:
+	var seq := []
+	for i in n:
+		seq.append(sw.take_route())
+	return seq
 
 
 func _has(errors: Array[String], word: String) -> bool:

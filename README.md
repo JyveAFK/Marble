@@ -9,11 +9,12 @@ development plan doc; this repo currently covers **M0 (project setup)**,
 
 Open the folder in Godot 4.7.x and press Play. The main scene is the race screen:
 
-- Type a seed (or press **Random**), pick a race length (about 1, 3, 5 or 10
-  minutes), pick your marble and press **Start race**.
+- Type a seed (or press **Random**), pick a route (Very short, Short, Medium or
+  Long: about 1, 3, 5 or 10 minutes), pick your marble and press **Start race**.
 - The camera follows your marble. **<** / **>** (or Tab / Shift+Tab, or keys
   1-8) watch another marble, **Mine** (Space) goes back to yours, **Overview**
-  (O) shows the whole track. R races the same track again.
+  (O) shows the whole track. R races the same track again. Drag with any mouse
+  button (or a finger) to orbit the camera, scroll to zoom, double click to reset.
 - When the first marble crosses the line a 10 second finish window opens.
   Marbles over the line inside it score points (placeholder table: 10, 8, 6, 5,
   4, 3, 2, 1); later ones score 0. When the window closes the clock stops and
@@ -61,12 +62,16 @@ for checking each export target runs rendering and physics.
 
 1. A `RandomNumberGenerator` is seeded from the race seed. Same seed, same track.
 2. The seed gives every obstacle type a weight; about 30% of the time a type's
-   weight is zero, so some tracks have none of it while others have several.
+   weight is zero (10% for diverter boards and wavy channels), so some tracks
+   have none of it while others have several. `ObstacleBuilder.KIND_BIAS` makes
+   some types more common (diverter boards, wavy channels) or rarer (S-shapes,
+   4-6 lane crossovers).
 3. After the start gate (8 lanes, release gate, spawn markers), the generator
    alternates 1 to 3 curve pieces (straight, drop, S-bend, banked turn,
    corkscrew, spiral) with one obstacle (peg board, diverter board, funnel
-   spiral, wavy channel, alternating toggle, one-off toggle, crossover,
-   three-way crossover).
+   spiral, wavy channel, S-shape, wavy S-shape, alternating toggle, one-off
+   toggle, and crossovers with 2 to 6 lanes). Turning curves have a 30% chance
+   of low ridges or bumps on the inner side, which knock corner-cutters wide.
 4. Each piece is snapped to the previous exit and checked against everything
    placed so far with a spatial hash; a clash means up to 10 retries, then
    backing up a piece. Far from the origin, turns lean back toward it, so the
@@ -82,14 +87,18 @@ replaces them with measured values.
 
 ### Obstacles in this first version
 
-- **Toggle switches** and the **three-way crossover** have a `RouteSwitch`: a
-  gate blocks every route but the open one, and a sensor on each route reports
-  marbles going through. Alternating flips every marble; one-off starts on the
-  slightly longer route and flips once for good; the three-way switch sweeps
-  1, 2, 3, 2, 1...
-- **Crossovers** split at a T into 2 (or 3) routes. Routes that pass underneath
-  drop first, routes that pass over drop at the end, so they cross with clear
-  headroom and merge at the same height. Every route keeps descending.
+- **Toggle switches** and **crossovers** have an invisible `RouteSwitch` (no
+  gate to see): each marble arriving at the T is handed its route in turn, and
+  a sensor on each route counts marbles going through. Alternating toggles and
+  2-lane crossovers alternate; one-off toggles send the first marble down the
+  slightly longer route and everyone after it down the other; the 3-lane
+  crossover sweeps 1, 2, 3, 2, 1...; 4 to 6 lanes take each lane in order.
+- **Crossovers** split at a T into 2 to 6 routes, each crossing to the mirror
+  lane. Route i drops i steps first and the rest at the end, so crossing routes
+  are always a step apart in height and all merge at the same height. Every
+  route keeps descending.
+- **Peg boards** come standard, long, wide or long and wide; **diverter boards**
+  hold 1 to 5 diverters.
 - **Funnel**: marbles enter tangentially, spiral down a cone (the centerline is
   a constant-grade log spiral), drop through the centre hole into a catch
   chute below and leave in a seeded direction.
@@ -106,12 +115,9 @@ hidden forces every physics tick:
   `TrackFlow.PACE`). Below it a marble is pushed along the track, harder the
   slower it is, so it gets up to speed quickly on gentle sections; above it,
   it's braked. That's why races land close to the length you picked.
-- **Switches and crossovers.** In the T-piece the marble is steered toward the
-  route it's taking: the switch's open route, or a random one on a plain
-  crossover. Gates sit at the route mouths, and a gate only closes once no
-  marble is in or just before it, so a marble is never shut in or hit by one.
-  Alternating toggles flip every marble, one-off toggles flip once, and the
-  three-way switch sweeps 1, 2, 3, 2, 1...
+- **Switches and crossovers.** In the T-piece each marble is steered toward the
+  route its switch handed it on arrival, so the pack splits up in turn with no
+  gate in the way.
 - **Funnel.** Marbles are leaned inward on the bowl's flat outer ring and their
   orbit speed is braked more nearer the hole, so they spiral in and drop through;
   falling through the hole they're kept over the catch chute.
@@ -136,12 +142,11 @@ target time for 1 minute races, 93-103% for 3 minutes, 98-101% for 5 and
 
 ## Audio (M3)
 
-- Every marble has a rolling loop whose volume and pitch follow its speed while it
-  touches the track. New contacts play an impact sound scaled by how hard they hit:
-  marble on marble (clack), pegs, diverters and switch gates, the funnel bowl, the
-  channel and the start gate. Collision shapes carry an `sfx` meta tag that picks the
-  sound (`Marble.surface_kind`).
-- Switches click when they change route. Countdown beeps (3, 2, 1), a go cue when the
+- New contacts play an impact sound scaled by how hard they hit: marble on marble
+  (clack), pegs and corner ridges, diverters, the funnel bowl, the channel and the start
+  gate. There is no rolling loop (removed after playtesting). Collision shapes
+  carry an `sfx` meta tag that picks the sound (`Marble.surface_kind`).
+- Countdown beeps (3, 2, 1), a go cue when the
   gate drops, a bell for the first marble home, a chime when your marble finishes, and a
   short jingle on the results.
 - A 16-bar music loop plays throughout, quieter outside the race itself.

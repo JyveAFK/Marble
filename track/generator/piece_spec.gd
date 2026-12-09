@@ -79,11 +79,15 @@ func apply_transform(xf: Transform3D, heading_delta: float) -> void:
 				part.gap_from += heading_delta
 				part.gap_to += heading_delta
 			"switch":
-				for key in ["gates", "triggers"]:
-					var arr := []
-					for g in part[key]:
-						arr.append(xf * g)
-					part[key] = arr
+				var arr := []
+				for g in part.triggers:
+					arr.append(xf * g)
+				part.triggers = arr
+			"ridges":
+				var moved := []
+				for it in part.items:
+					moved.append(xf * it)
+				part.items = moved
 	for b in bounds:
 		b.pos = xf * b.pos
 		b.ylo += xf.origin.y
