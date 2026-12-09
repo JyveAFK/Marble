@@ -142,17 +142,21 @@ static func build(kind: String, rng: RandomNumberGenerator, start: Vector3, head
 	return spec
 
 
-## Rows of low ridges (rounded strips across the floor) or bumps (half-buried balls) along
-## the inner side wherever the curve is turning hard. They stand only a few centimetres
-## proud of the floor, so they bounce marbles about but never stop them.
+## Rows of low ridges (rounded strips) or bumps (short rounded pegs) along the inner side
+## wherever the curve is turning hard. Each one is angled: it runs from the inner wall
+## outward and forward, so a marble that hits it is pushed toward the outer side rather
+## than just bounced back. They stand only a few centimetres proud of the floor, so they
+## knock marbles about but never stop them.
 static func _add_ridges(spec: PieceSpec, curv: Callable, rng: RandomNumberGenerator) -> void:
 	var path := spec.path
 	var length := path.length()
 	var style := "ridges" if rng.randf() < 0.6 else "bumps"
-	var spacing := rng.randf_range(0.7, 1.3) if style == "ridges" else rng.randf_range(0.5, 0.9)
+	var spacing := rng.randf_range(0.7, 1.3) if style == "ridges" else rng.randf_range(0.55, 0.9)
 	var reach := rng.randf_range(0.5, 0.85)
 	var radius := 0.11 if style == "ridges" else 0.13
 	var proud := rng.randf_range(0.05, 0.08)
+	# Angle from straight across the track toward the direction of travel.
+	var sweep := deg_to_rad(rng.randf_range(25.0, 40.0))
 	var hw := TrackConst.CHANNEL_HALF_WIDTH
 	var kmax := 0.0
 	var s := 0.0
@@ -161,6 +165,9 @@ static func _add_ridges(spec: PieceSpec, curv: Callable, rng: RandomNumberGenera
 		s += 0.5
 	if kmax < 1e-4:
 		return
+	# Ridges span `reach` across the floor from the inner wall; bumps are short pegs set in
+	# from the wall, staggered.
+	var piece_len := reach / cos(sweep) if style == "ridges" else 0.5
 	var items := []
 	var row := 0
 	s = 1.5
@@ -169,23 +176,26 @@ static func _add_ridges(spec: PieceSpec, curv: Callable, rng: RandomNumberGenera
 		if absf(k) > kmax * 0.5:
 			var f := path.sample(s)
 			var side := signf(k)
-			var sink: Vector3 = -f.up * (radius - proud)
+			var up: Vector3 = f.up
+			var outward: Vector3 = -f.right * side
+			var d: Vector3 = (outward * cos(sweep) + f.tangent * sin(sweep)).normalized()
+			var wall: Vector3 = f.pos + f.right * side * hw - up * (radius - proud)
+			var center: Vector3
 			if style == "ridges":
-				# A cylinder's axis is its local Y: lay it across the floor, its outer end at the wall.
-				var pos: Vector3 = f.pos + f.right * side * (hw - reach * 0.5) + sink
-				var x: Vector3 = f.tangent
-				var y: Vector3 = f.right
-				items.append(Transform3D(Basis(x, y, x.cross(y)), pos))
+				center = wall + d * piece_len * 0.5
 			else:
-				var lat := hw - 0.2 - (0.35 if row % 2 == 1 else 0.0)
-				if lat > hw - reach - 0.1:
-					items.append(Transform3D(Basis.IDENTITY, f.pos + f.right * side * lat + sink))
+				var inset := 0.3 + (0.3 if row % 2 == 1 else 0.0)
+				if inset + 0.25 > reach + 0.2:
+					inset = 0.3
+				center = wall + outward * inset + d * piece_len * 0.5
+			# The shape's long axis is its local Y.
+			items.append(Transform3D(Basis(up, d, up.cross(d)), center))
 			row += 1
 		s += spacing
 	if items.is_empty():
 		return
 	spec.parts.append({"type": "ridges", "style": style, "items": items, "radius": radius,
-		"length": reach, "color": "ridge"})
+		"length": piece_len, "color": "ridge"})
 	spec.params["inner_" + style] = items.size()
 
 

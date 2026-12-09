@@ -137,34 +137,48 @@ static func _pegs(piece: Node3D, body: StaticBody3D, part: Dictionary) -> void:
 	piece.add_child(mmi)
 
 
-## Ridges or bumps on the inner side of a curve: rounded strips lying across the floor,
-## or half-buried balls, mostly sunk into the floor so only a low bump shows.
+## Ridges and bumps: "ridges" are rounded strips (cylinders), "bumps" short rounded pegs
+## (capsules), "balls" half-buried spheres. All are mostly sunk into the floor, so only a
+## low bump shows. Each item's local Y is the shape's long axis.
 static func _ridges(piece: Node3D, body: StaticBody3D, part: Dictionary) -> void:
 	var r: float = part.radius
 	var mesh: Mesh
 	var shape: Shape3D
-	if part.style == "bumps":
-		var sm := SphereMesh.new()
-		sm.radius = r
-		sm.height = r * 2.0
-		sm.radial_segments = 12
-		sm.rings = 6
-		mesh = sm
-		var ss := SphereShape3D.new()
-		ss.radius = r
-		shape = ss
-	else:
-		var cm := CylinderMesh.new()
-		cm.top_radius = r
-		cm.bottom_radius = r
-		cm.height = part.length
-		cm.radial_segments = 10
-		cm.rings = 1
-		mesh = cm
-		var cs := CylinderShape3D.new()
-		cs.radius = r
-		cs.height = part.length
-		shape = cs
+	match part.style:
+		"balls":
+			var sm := SphereMesh.new()
+			sm.radius = r
+			sm.height = r * 2.0
+			sm.radial_segments = 12
+			sm.rings = 6
+			mesh = sm
+			var ss := SphereShape3D.new()
+			ss.radius = r
+			shape = ss
+		"bumps":
+			var h := maxf(float(part.length), r * 2.0 + 0.01)
+			var pm := CapsuleMesh.new()
+			pm.radius = r
+			pm.height = h
+			pm.radial_segments = 12
+			pm.rings = 4
+			mesh = pm
+			var ps := CapsuleShape3D.new()
+			ps.radius = r
+			ps.height = h
+			shape = ps
+		_:
+			var cm := CylinderMesh.new()
+			cm.top_radius = r
+			cm.bottom_radius = r
+			cm.height = part.length
+			cm.radial_segments = 10
+			cm.rings = 1
+			mesh = cm
+			var cs := CylinderShape3D.new()
+			cs.radius = r
+			cs.height = part.length
+			shape = cs
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = mesh
