@@ -63,6 +63,12 @@ distance, drag speed and invert. Everything saves as it changes
 `place_rules_interval` (1 s: how often the place used by the race-place rules is
 refreshed, so marbles don't flip between two places' rules every tick; standings,
 HUD and passing stats stay live, slipstream stays per tick).
+`pack_pacing` (on): marbles are pushed up to each piece's set speed and braked above
+it, which keeps the pack together and the winner near the route's time. Untick it to
+let them spread out: gravity sets the speed, stalling marbles still get a push, speed
+is capped at `free_speed_cap` (1.8) x the set speed, and the race-place speed rules and
+slipstream become a small push or drag along the track. `--no_pacing` does the same
+from the command line.
 
 **Track style (inspector only for now).** Select the `Track` node in
 `race/race.tscn` (or the root of `ui/track_debug.tscn`) and give **Style** a new

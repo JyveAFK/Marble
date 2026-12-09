@@ -39,6 +39,12 @@ const REPORT_TAIL := 120.0
 ## or drifts) re-check each marble's place, so two marbles side by side don't swap rules
 ## every tick. The standings on screen stay live.
 @export var place_rules_interval := 1.0
+## Keeps the pack together and the winner near the route's target time: marbles are
+## pushed up to each piece's set speed and braked above it. Off: they roll at whatever
+## speed gravity gives them and spread out (place rules still nudge them; see TrackFlow.pacing).
+@export var pack_pacing := true
+## With pack_pacing off: marbles are braked above this many times a piece's set speed.
+@export_range(1.0, 4.0, 0.05) var free_speed_cap := 1.8
 ## Marble stats (Marble.STATS: speed, acceleration, weight, bounce). Off: all eight marbles
 ## are exactly the same and the setup page hides the stat pips.
 @export var use_marble_stats := false
@@ -123,6 +129,8 @@ func _ready() -> void:
 		top3_bets_enabled = true
 	if _cli.has("seasons"):
 		seasons_enabled = true
+	if _cli.has("no_pacing"):
+		pack_pacing = false
 	Marble.use_stats = use_marble_stats
 	if _cli.has("standings_all"):
 		for k in ["standings_dots", "standings_player_bar", "standings_mono_gap", "standings_gap_seconds",
@@ -186,6 +194,8 @@ func start_race() -> void:
 	_spawn_marbles()
 	flow = TrackFlow.new(builder.pieces, marbles, config.track_seed)
 	flow.rule_interval = place_rules_interval
+	flow.pacing = pack_pacing
+	flow.free_speed_cap = free_speed_cap
 	flow.marble_reset.connect(_on_marble_reset)
 	audio.attach(marbles, builder.pieces)
 	cam.setup(flow, layout.bounds())
