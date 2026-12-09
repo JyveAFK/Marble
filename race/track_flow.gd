@@ -75,9 +75,9 @@ var rng := RandomNumberGenerator.new()
 var _funnels := {}
 
 
-func _init(p_pieces: Array[TrackPiece], marbles: Array[Marble], seed: int) -> void:
+func _init(p_pieces: Array[TrackPiece], marbles: Array[Marble], p_seed: int) -> void:
 	pieces = p_pieces
-	rng.seed = seed
+	rng.seed = p_seed
 	lowest_y = INF
 	for i in pieces.size():
 		var spec := pieces[i].spec
@@ -209,22 +209,22 @@ func _apply(t: Tracker) -> void:
 	var m := t.marble
 	var piece := pieces[t.piece]
 	var v := m.linear_velocity
-	var tan := t.tangent
-	var v_t := v.dot(tan)
+	var tng := t.tangent
+	var v_t := v.dot(tng)
 	var after_line := piece.kind == "finish_gate" and t.s > float(piece.params.get("finish_line_s", 8.0))
 	if t.finished or after_line:
 		if v_t > RUNOUT_SPEED:
-			m.apply_central_force(-tan * minf(BRAKE_ACCEL, (v_t - RUNOUT_SPEED) * 3.0) * m.mass)
+			m.apply_central_force(-tng * minf(BRAKE_ACCEL, (v_t - RUNOUT_SPEED) * 3.0) * m.mass)
 		return
-	if tan.y < -0.75 and v.y > -0.3:
+	if tng.y < -0.75 and v.y > -0.3:
 		# Landed at the bottom of a hole: push along the chute that leads away.
 		var path: TrackPath = paths[t.piece][t.route]
 		var j := t.idx
 		while j < path.size() - 1 and path.tangents[j].y < -0.3:
 			j += 1
-		tan = path.tangents[j]
-		v_t = v.dot(tan)
-	elif tan.y < -0.75:
+		tng = path.tangents[j]
+		v_t = v.dot(tng)
+	elif tng.y < -0.75:
 		# Falling through the funnel hole: gravity does the work, we only keep the marble
 		# over the catch chute below.
 		var pt: Vector3 = (paths[t.piece][t.route] as TrackPath).points[t.idx]
@@ -264,7 +264,7 @@ func _apply(t: Tracker) -> void:
 	elif v_t > hi:
 		a = -minf(BRAKE_ACCEL, (v_t - hi) * 3.0)
 	if a != 0.0:
-		m.apply_central_force(tan * a * m.mass)
+		m.apply_central_force(tng * a * m.mass)
 	if paths[t.piece].size() > 1:
 		_steer(t, piece)
 
@@ -286,11 +286,11 @@ func _steer(t: Tracker, piece: TrackPiece) -> void:
 		target = t.steer_route
 	var f := (routes[target] as TrackPath).sample(t.s)
 	var m := t.marble
-	var tan: Vector3 = f.tangent
+	var tng: Vector3 = f.tangent
 	var e: Vector3 = f.pos - m.global_position
-	e -= tan * e.dot(tan)
+	e -= tng * e.dot(tng)
 	e.y = 0.0
-	var vp := m.linear_velocity - tan * m.linear_velocity.dot(tan)
+	var vp := m.linear_velocity - tng * m.linear_velocity.dot(tng)
 	vp.y = 0.0
 	var force := (e * STEER_K - vp * STEER_DAMP).limit_length(STEER_MAX)
 	m.apply_central_force(force * m.mass)
@@ -347,7 +347,7 @@ func reset_marble(t: Tracker, reason: String) -> void:
 	t.marble.teleport(pos, f.tangent * 1.5)
 	t.piece = pi
 	t.route = 0
-	t.idx = _scan(path, pos, 0, path.size() - 1).x
+	t.idx = int(_scan(path, pos, 0, path.size() - 1).x)
 	if not t.piece_enter.has(pi):
 		t.piece_enter[pi] = time
 	_update_frame(t)

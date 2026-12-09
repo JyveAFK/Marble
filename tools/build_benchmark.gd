@@ -20,7 +20,7 @@ func _init() -> void:
 			if m is ArrayMesh:
 				for s in m.get_surface_count():
 					var idx = m.surface_get_arrays(s)[Mesh.ARRAY_INDEX]
-					tris += idx.size() / 3 if idx else 0
+					tris += floori(idx.size() / 3.0) if idx else 0
 		shapes += piece.find_children("*", "CollisionShape3D", true, false).size()
 	print("seed %s, %s min: %d pieces, %.0f m | generate %.0f ms | build %.0f ms | total %.0f ms | ~%d track triangles, %d collision shapes" % [
 		opts.seed, opts.length, layout.pieces.size(), layout.total_length(), layout.gen_ms, builder.build_ms,

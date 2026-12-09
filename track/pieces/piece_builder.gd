@@ -10,6 +10,7 @@ static func build(spec: PieceSpec, index: int, alt_color := false) -> TrackPiece
 	body.name = "Body"
 	piece.add_child(body)
 	var faces := PackedVector3Array()
+	var funnel_faces := PackedVector3Array()
 	for part in spec.parts:
 		match part.type:
 			"channel":
@@ -22,7 +23,7 @@ static func build(spec: PieceSpec, index: int, alt_color := false) -> TrackPiece
 			"funnel":
 				var built := ChannelMesh.funnel(part)
 				_mesh(piece, built.mesh, part.color, "funnel")
-				faces.append_array(built.faces)
+				funnel_faces.append_array(built.faces)
 			"box":
 				_box(piece, body, part.xform, part.size, part.color, part.role)
 			"pegs":
@@ -38,15 +39,24 @@ static func build(spec: PieceSpec, index: int, alt_color := false) -> TrackPiece
 				piece.add_child(area)
 			"switch":
 				_switch(piece, part)
-	if faces.size() > 0:
-		var shape := ConcavePolygonShape3D.new()
-		shape.set_faces(faces)
-		shape.backface_collision = true
-		var cs := CollisionShape3D.new()
-		cs.name = "TrackShape"
-		cs.shape = shape
-		body.add_child(cs)
+	_concave(body, faces, "TrackShape", "track")
+	_concave(body, funnel_faces, "FunnelShape", "funnel")
 	return piece
+
+
+## Collision for swept channels and the funnel bowl. sfx tags the shape for impact sounds
+## (see Marble.surface_kind).
+static func _concave(body: StaticBody3D, faces: PackedVector3Array, node_name: String, sfx: String) -> void:
+	if faces.is_empty():
+		return
+	var shape := ConcavePolygonShape3D.new()
+	shape.set_faces(faces)
+	shape.backface_collision = true
+	var cs := CollisionShape3D.new()
+	cs.name = node_name
+	cs.shape = shape
+	cs.set_meta("sfx", sfx)
+	body.add_child(cs)
 
 
 static func _mesh(piece: Node3D, mesh: Mesh, color: String, role: String) -> MeshInstance3D:
@@ -71,6 +81,7 @@ static func _box(piece: Node3D, body: StaticBody3D, xf: Transform3D, size: Vecto
 	var cs := CollisionShape3D.new()
 	cs.shape = shape
 	cs.transform = xf
+	cs.set_meta("sfx", "diverter" if role == "diverter" else ("gate" if role == "release_gate" else "track"))
 	if role == "release_gate":
 		# The release gate gets its own body so the race can drop it at the start (M2).
 		var gate := AnimatableBody3D.new()
@@ -115,6 +126,7 @@ static func _pegs(piece: Node3D, body: StaticBody3D, part: Dictionary) -> void:
 		var cs := CollisionShape3D.new()
 		cs.shape = shape
 		cs.transform = xf
+		cs.set_meta("sfx", "peg")
 		body.add_child(cs)
 	var mmi := MultiMeshInstance3D.new()
 	mmi.name = "Pegs"
@@ -158,6 +170,7 @@ static func _switch(piece: Node3D, part: Dictionary) -> void:
 		var cs := CollisionShape3D.new()
 		cs.name = "Shape"
 		cs.shape = shape
+		cs.set_meta("sfx", "switch")
 		gate.add_child(cs)
 		sw.add_child(gate)
 		gates.append(gate)

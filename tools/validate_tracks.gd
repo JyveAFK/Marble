@@ -3,7 +3,7 @@ extends SceneTree
 ##
 ## godot --headless --path . -s res://tools/validate_tracks.gd -- --seeds=1000 --lengths=1,3,5,10
 ##
-## Options: --seeds=N (default 200), --start=S (first seed, default 1),
+## Options: --seeds=N (default 200), --start=S (first s, default 1),
 ## --lengths=1,3,5,10, --determinism=N (seeds generated twice, default 20), --verbose
 
 func _init() -> void:
@@ -40,8 +40,8 @@ func _init() -> void:
 		var rej_total := 0
 		var fails := 0
 		for i in n:
-			var seed := start + i
-			var layout := TrackGenerator.generate_seed(seed, minutes)
+			var s := start + i
+			var layout := TrackGenerator.generate_seed(s, minutes)
 			var errors := TrackValidator.validate(layout)
 			total += 1
 			gen_total += layout.gen_ms
@@ -52,7 +52,7 @@ func _init() -> void:
 				fails += 1
 				failed += 1
 				if fails <= 10:
-					print("  FAIL seed %d (%s min): %s" % [seed, minutes, "; ".join(errors.slice(0, 3))])
+					print("  FAIL seed %d (%s min): %s" % [s, minutes, "; ".join(errors.slice(0, 3))])
 				continue
 			len_total += layout.total_length()
 			worst_time_err = maxf(worst_time_err, absf(layout.est_time() - layout.target_time) / layout.target_time)
@@ -65,7 +65,7 @@ func _init() -> void:
 				if counts[k] >= 2:
 					several[k] += 1
 			if verbose:
-				print("  seed %d: %d pieces, %.0f m, est %.0fs, %d backtracks, %.0f ms" % [seed,
+				print("  seed %d: %d pieces, %.0f m, est %.0fs, %d backtracks, %.0f ms" % [s,
 					layout.pieces.size(), layout.total_length(), layout.est_time(), layout.backtracks, layout.gen_ms])
 		print("%s min: %d/%d passed, avg %.0f m, worst time error %.1f%%, gen avg %.0f ms max %.0f ms, avg backtracks %.2f, avg rejected candidates %.1f" % [
 			minutes, n - fails, n, len_total / maxf(1, n - fails), worst_time_err * 100.0, gen_total / n, gen_max,

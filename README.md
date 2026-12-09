@@ -3,7 +3,7 @@
 Pick one of 8 marbles and watch them race down a track generated from a seed.
 Built with Godot 4.7 (GDScript, Jolt physics). The plan lives in the project's
 development plan doc; this repo currently covers **M0 (project setup)**,
-**M1 (map generation)** and **M2 (marbles rolling)**.
+**M1 (map generation)**, **M2 (marbles rolling)** and **M3 (audio)**.
 
 ## Running it
 
@@ -55,7 +55,7 @@ for checking each export target runs rendering and physics.
 | `world/` | Shared environment (sky, ambient light) used by the scenes. |
 | `ui/` | Track debug screen, `DebugOverlay` autoload (FPS, physics time, seed). |
 | `tools/` | Headless validation, self tests, build benchmark, M0 test scene. |
-| `audio/` | Empty until M3. |
+| `audio/` | Sounds and music (generated, CC0; see `audio/CREDITS.md`), `SoundBank`, the `AudioSettings` autoload. |
 
 ## How generation works
 
@@ -133,6 +133,23 @@ if a marble didn't finish or there were more than 4 resets. Across 88 test races
 reset in total and every marble finished. Winners came in at 87-105% of the
 target time for 1 minute races, 93-103% for 3 minutes, 98-101% for 5 and
 97-100% for 10. Add `--timescale=8` to watch a race (or take a `--shot`) faster.
+
+## Audio (M3)
+
+- Every marble has a rolling loop whose volume and pitch follow its speed while it
+  touches the track. New contacts play an impact sound scaled by how hard they hit:
+  marble on marble (clack), pegs, diverters and switch gates, the funnel bowl, the
+  channel and the start gate. Collision shapes carry an `sfx` meta tag that picks the
+  sound (`Marble.surface_kind`).
+- Switches click when they change route. Countdown beeps (3, 2, 1), a go cue when the
+  gate drops, a bell for the first marble home, a chime when your marble finishes, and a
+  short jingle on the results.
+- A 16-bar music loop plays throughout, quieter outside the race itself.
+- Buses: Master (with a limiter) -> Music, SFX, UI. The `AudioSettings` autoload sets
+  and saves a 0-1 volume and mute per bus (`user://audio.cfg`), ready for M4's options
+  screen.
+- All sounds come from `tools/audio/make_sounds.py` (numpy + ffmpeg). Rebuild them with
+  `python3 tools/audio/make_sounds.py`.
 
 ## Checks
 

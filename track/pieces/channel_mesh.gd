@@ -40,6 +40,28 @@ static func profile(hw: float, left_wall: bool, right_wall: bool, arc_segments: 
 	return pts
 
 
+## Index in profile() of the last point of the channel's inside surface (the right wall
+## top, or the floor's right edge when there's no right wall). Points 0..this run from the
+## left wall top across the floor.
+static func inner_last_index(left_wall: bool, right_wall: bool, arc_segments: int) -> int:
+	var n_left := 1 + (arc_segments + 1 if left_wall else 0)
+	var n_right := arc_segments + 2 if right_wall else 1
+	return n_left + n_right - 1
+
+
+## Per profile point: the average of the two neighbouring edge normals (only meaningful
+## for points strictly inside 0..inner_last).
+static func _smooth_normals(prof: PackedVector2Array, inner_last: int) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	out.resize(prof.size())
+	for k in range(1, inner_last):
+		var e0 := prof[k] - prof[k - 1]
+		var e1 := prof[k + 1] - prof[k]
+		var n := Vector2(-e0.y, e0.x).normalized() + Vector2(-e1.y, e1.x).normalized()
+		out[k] = n.normalized() if n.length_squared() > 1e-8 else Vector2(-e1.y, e1.x).normalized()
+	return out
+
+
 ## Returns {"mesh": ArrayMesh, "faces": PackedVector3Array}.
 static func build(path: TrackPath, left_wall := true, right_wall := true, ring_step := 0.5) -> Dictionary:
 	var stride := maxi(1, roundi(ring_step / TrackConst.SAMPLE_STEP))
@@ -50,6 +72,7 @@ static func build(path: TrackPath, left_wall := true, right_wall := true, ring_s
 		i += stride
 	rings.append(path.size() - 1)
 
+	var inner_last := inner_last_index(left_wall, right_wall, ARC_SEGMENTS)
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var indices := PackedInt32Array()
@@ -64,7 +87,10 @@ static func build(path: TrackPath, left_wall := true, right_wall := true, ring_s
 		var hw := path.half_widths[idx]
 		var prof := profile(hw, left_wall, right_wall, ARC_SEGMENTS)
 		var m := prof.size()
-		# Render mesh: each profile edge gets its own pair of vertices for crisp edges.
+		var vn := _smooth_normals(prof, inner_last)
+		# Render mesh: each profile edge gets its own pair of vertices. The inside of the
+		# channel (walls, rounded corners, floor) shares smoothed normals so its facets don't
+		# show; the wall tops and the outside keep crisp edges.
 		var ring := PackedVector3Array()
 		for j in m:
 			var p2 := prof[j]
@@ -74,11 +100,22 @@ static func build(path: TrackPath, left_wall := true, right_wall := true, ring_s
 				var j2 := (j + 1) % m
 				var e := prof[j2] - prof[j]
 				var n2 := Vector2(-e.y, e.x).normalized()
-				var n0 := (path.right_at(rings[r - 1]) * n2.x + path.up_at(rings[r - 1]) * n2.y).normalized()
-				var n1 := (right * n2.x + up * n2.y).normalized()
+				var na := n2
+				var nb := n2
+				if j < inner_last:
+					if j > 0:
+						na = vn[j]
+					if j2 < inner_last:
+						nb = vn[j2]
+				var pr := path.right_at(rings[r - 1])
+				var pu := path.up_at(rings[r - 1])
+				var n0a := (pr * na.x + pu * na.y).normalized()
+				var n0b := (pr * nb.x + pu * nb.y).normalized()
+				var n1a := (right * na.x + up * na.y).normalized()
+				var n1b := (right * nb.x + up * nb.y).normalized()
 				var base := verts.size()
 				verts.append_array([prev_ring[j], prev_ring[j2], ring[j], ring[j2]])
-				normals.append_array([n0, n0, n1, n1])
+				normals.append_array([n0a, n0b, n1a, n1b])
 				indices.append_array([base, base + 2, base + 1, base + 1, base + 2, base + 3])
 		prev_ring = ring
 		# Collision: coarser profile, rings every other step.

@@ -2,7 +2,7 @@ class_name TrackLayout
 extends RefCounted
 ## Output of the generator: the ordered list of placed pieces plus summary numbers.
 
-var seed := 0
+var track_seed := 0
 var length_minutes := 0.0
 var target_time := 0.0
 var pieces: Array = []

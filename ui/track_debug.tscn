@@ -13,4 +13,5 @@ environment = ExtResource("1_ulsm7")
 transform = Transform3D(0.81915206, -0.46984634, 0.32898995, 0, 0.57357645, 0.81915206, -0.57357645, -0.6710101, 0.46984634, 0, 0, 0)
 light_energy = 0.9
 shadow_enabled = true
+sky_mode = 1
 directional_shadow_max_distance = 120.0

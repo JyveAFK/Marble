@@ -23,7 +23,7 @@ func _init() -> void:
 	# A flat piece must fail the downhill rule.
 	var flat := TrackGenerator.generate_seed(42, 3.0)
 	var p: PieceSpec = flat.pieces[3]
-	var mid := p.path.size() / 2
+	var mid := floori(p.path.size() / 2.0)
 	for i in range(mid, p.path.size()):
 		p.path.points[i].y = p.path.points[mid].y
 	check(_has(TrackValidator.validate(flat), "grade"), "a level section fails the grade check")
@@ -44,8 +44,8 @@ func _init() -> void:
 
 	# Funnel bowls must move with their piece (the rim sits at the entry chute's height).
 	var bowl_ok := true
-	for seed in range(1, 40):
-		for piece in TrackGenerator.generate_seed(seed, 3.0).pieces:
+	for s in range(1, 40):
+		for piece in TrackGenerator.generate_seed(s, 3.0).pieces:
 			for part in piece.parts:
 				if part.type == "funnel" and absf(part.rim_y - part.center.y) > 1e-3:
 					bowl_ok = false
