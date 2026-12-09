@@ -185,6 +185,10 @@ hidden forces every physics tick:
   then marbles are leaned inward on the bowl's flat outer ring and their
   orbit speed is braked more nearer the hole, so they spiral in and drop through;
   falling through the hole they're kept over the catch chute.
+  Within 1 m of the hole is a drain zone where every catch-up rule is off (place
+  speed, slipstream, drift, speed push, jam nudges): marbles just spin round and
+  drop, with a gentle pull towards the hole. In a bowl the whole path is searched
+  when locating a marble, so it can't latch onto the hole's drop section.
 - **Checkpoints.** A marble that leaves the track for 0.75 s, falls, or makes no
   progress for 5 s is put back at the start of its piece. A marble reset twice
   on one piece goes to the next piece instead, so every race finishes.

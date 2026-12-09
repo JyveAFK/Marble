@@ -45,6 +45,11 @@ const MAX_RESETS_PER_PIECE := 2
 const FUNNEL_ORBIT := 0.85
 const FUNNEL_LOW_FRACTION := 0.55
 const FUNNEL_RING_PULL := 1.5
+## Drain zone round a funnel's hole (metres beyond the hole's edge): no catch-up rules,
+## just a gentle pull in (m/s^2) and orbit speed eased to DRAIN_ORBIT x the natural orbit.
+const DRAIN_ZONE := 1.0
+const DRAIN_PULL := 1.2
+const DRAIN_ORBIT := 0.8
 
 ## Race-place rules, to shake the order up (index 0 = the leader, 7 = last):
 ## SPEED scales the speed the marble is pushed up to and braked above; DRIFT is a gentle
@@ -155,7 +160,8 @@ func _init(p_pieces: Array[TrackPiece], marbles: Array[Marble], p_seed: int) -> 
 		for part in spec.parts:
 			if part.type == "funnel":
 				_funnels[i] = {"center": part.center, "slope": part.slope, "path_radius": part.path_radius,
-					"rim_radius": part.rim_radius, "circle_time": float(part.get("circle_time", 0.0))}
+					"rim_radius": part.rim_radius, "circle_time": float(part.get("circle_time", 0.0)),
+					"hole_radius": float(part.get("hole_radius", 0.6)), "rim_y": float(part.get("rim_y", part.center.y))}
 		for p in spec.all_paths():
 			for pt in p.points:
 				lowest_y = minf(lowest_y, pt.y)
@@ -284,7 +290,9 @@ func _locate(t: Tracker) -> void:
 	for r in routes.size():
 		var p: TrackPath = routes[r]
 		var c := t.idx if r == t.route else roundi(float(t.idx) * p.size() / cur_size)
-		var res := _scan(p, pos, c - WINDOW, c + WINDOW)
+		# In a bowl the whole path is searched: a marble knocked inwards jumps laps, and a
+		# short window can latch it onto the hole's drop section instead (see _apply).
+		var res := _scan(p, pos, 0, p.size() - 1) if _funnels.has(t.piece) else _scan(p, pos, c - WINDOW, c + WINDOW)
 		if res.y < best.y:
 			best = res
 			best_r = r
@@ -340,7 +348,10 @@ func _apply(t: Tracker) -> void:
 		if v_t > RUNOUT_SPEED:
 			m.apply_central_force(-tng * minf(BRAKE_ACCEL, (v_t - RUNOUT_SPEED) * 3.0) * m.mass)
 		return
-	if tng.y < -0.75 and v.y > -0.3:
+	if _in_drain(t):
+		_drain(t)
+		return
+	if tng.y < -0.75 and v.y > -0.3 and not _on_bowl_floor(t):
 		# Landed at the bottom of a hole: push along the chute that leads away.
 		var path: TrackPath = paths[t.piece][t.route]
 		var j := t.idx
@@ -432,6 +443,49 @@ func _funnel_spiralling(t: Tracker) -> bool:
 	var v := t.marble.linear_velocity
 	# The wide dish is shallow, so marbles orbit in slowly: anything still rolling counts.
 	return Vector2(v.x, v.z).length() > JAM_SPEED
+
+
+## Funnel floor height at distance r from the centre.
+static func _bowl_floor_y(f: Dictionary, r: float) -> float:
+	return float(f.rim_y) - float(f.slope) * maxf(float(f.path_radius) - r, 0.0)
+
+
+## True while a marble is still up on the bowl's surface (not dropping through the hole).
+func _on_bowl_floor(t: Tracker) -> bool:
+	if not _funnels.has(t.piece):
+		return false
+	var f: Dictionary = _funnels[t.piece]
+	var c: Vector3 = f.center
+	var p := t.marble.global_position
+	var r := Vector2(p.x - c.x, p.z - c.z).length()
+	return r < float(f.rim_radius) and p.y > _bowl_floor_y(f, maxf(r, float(f.hole_radius))) - 0.3
+
+
+## Drain zone: within DRAIN_ZONE metres of a funnel's hole, on the bowl surface.
+func _in_drain(t: Tracker) -> bool:
+	if not _on_bowl_floor(t):
+		return false
+	var f: Dictionary = _funnels[t.piece]
+	var c: Vector3 = f.center
+	var p := t.marble.global_position
+	return Vector2(p.x - c.x, p.z - c.z).length() < float(f.hole_radius) + DRAIN_ZONE
+
+
+## In the drain zone every catch-up rule is off (place speed, slipstream, drift, speed
+## push, jam nudges): the marble just spins round and drops, with a gentle pull towards
+## the hole and its orbit speed eased so it can't circle the hole for ever.
+func _drain(t: Tracker) -> void:
+	var m := t.marble
+	var f: Dictionary = _funnels[t.piece]
+	var c: Vector3 = f.center
+	var inward := Vector3(c.x - m.global_position.x, 0.0, c.z - m.global_position.z)
+	if inward.length() > 0.01:
+		m.apply_central_force(inward.normalized() * DRAIN_PULL * m.mass)
+	var vh := Vector3(m.linear_velocity.x, 0.0, m.linear_velocity.z)
+	var r := maxf(inward.length(), 0.3)
+	var v_orbit := sqrt(float(f.slope) * 9.8 * r) * DRAIN_ORBIT
+	if vh.length() > v_orbit:
+		m.apply_central_force(-vh.normalized() * minf(BRAKE_ACCEL, (vh.length() - v_orbit) * 2.0) * m.mass)
 
 
 ## Circling phase: hold the marble at orbit speed for its radius, so it laps the bowl
@@ -598,7 +652,7 @@ func _check(t: Tracker, delta: float) -> void:
 	if t.off_time > OFF_TRACK_GRACE:
 		reset_marble(t, "off track")
 		return
-	if m.linear_velocity.length() < JAM_SPEED:
+	if m.linear_velocity.length() < JAM_SPEED and not _in_drain(t):
 		t.slow_time += delta
 		if t.slow_time > JAM_TIME:
 			t.slow_time = 0.0
@@ -606,7 +660,7 @@ func _check(t: Tracker, delta: float) -> void:
 			m.apply_central_impulse((t.right * side + t.tangent * 0.4).normalized() * JAM_NUDGE * m.mass)
 	else:
 		t.slow_time = 0.0
-	if _funnel_circling(t) or _funnel_spiralling(t):
+	if _funnel_circling(t) or _funnel_spiralling(t) or (_in_drain(t) and m.linear_velocity.length() > JAM_SPEED):
 		# Lapping the bowl on purpose, or still orbiting in towards the hole: not stuck.
 		t.best_progress = maxf(t.best_progress, t.progress)
 		t.best_time = time
