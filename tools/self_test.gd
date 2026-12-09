@@ -98,8 +98,50 @@ func _init() -> void:
 	check(div.size() == 5 and div.has(1) and div.has(5), "diverter boards come with 1 to 5 diverters (got %s)" % [div.keys()])
 	sw.free()
 
+	# Some splitters get bumps along one route.
+	var bumpy := 0
+	for i in 40:
+		var spec := ObstacleBuilder.build("crossover_3way", rng)
+		if spec.params.has("bumpy_route"):
+			bumpy += 1
+	check(bumpy > 5 and bumpy < 35, "about half of splitters have a bumpy route (%d of 40)" % bumpy)
+
+	# Inner-curve ridges are angled forward, so they push marbles outward.
+	var angled := true
+	var found := 0
+	for sd in range(1, 30):
+		for piece in TrackGenerator.generate_seed(sd, 3.0).pieces:
+			if piece.family != "curve":
+				continue
+			for part in piece.parts:
+				if part.type == "ridges":
+					found += 1
+					var path: TrackPath = piece.path
+					for item in part.items:
+						# The long axis must not be straight across: it leans along the track.
+						var xf: Transform3D = item
+						var tangent: Vector3 = path.sample(_nearest_s(path, xf.origin)).tangent
+						if absf(xf.basis.y.dot(tangent)) < 0.3:
+							angled = false
+	check(found > 0 and angled, "inner-curve ridges are angled along the track (%d curves with ridges)" % found)
+
+	# Race-place rules cover all eight places.
+	check(TrackFlow.PLACE_SPEED.size() == 8 and TrackFlow.PLACE_DRIFT.size() == 8 and TrackFlow.PLACE_DRIFT_STRAIGHT_ONLY.size() == 8,
+		"race-place speed and drift rules cover 8 places")
+
 	print("RESULT: %s" % ("PASS" if failures == 0 else "FAIL (%d)" % failures))
 	quit(0 if failures == 0 else 1)
+
+
+func _nearest_s(path: TrackPath, pos: Vector3) -> float:
+	var best := 0
+	var best_d := INF
+	for i in path.size():
+		var d := path.points[i].distance_squared_to(pos)
+		if d < best_d:
+			best_d = d
+			best = i
+	return path.distances()[best]
 
 
 func _routes(sw: RouteSwitch, n: int) -> Array:

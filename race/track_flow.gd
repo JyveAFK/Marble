@@ -37,6 +37,20 @@ const FUNNEL_ORBIT := 0.9
 const FUNNEL_LOW_FRACTION := 0.55
 const FUNNEL_RING_PULL := 1.5
 
+## Race-place rules, to shake the order up (index 0 = the leader, 7 = last):
+## SPEED scales the speed the marble is pushed up to and braked above; DRIFT is a gentle
+## sideways push (+1 right, -1 left, 0 none), only on straight stretches where
+## DRIFT_STRAIGHT_ONLY says so. Places are re-ranked every tick.
+const PLACE_SPEED := [0.97, 1.0, 1.0, 1.03, 1.0, 1.01, 1.02, 1.03]
+const PLACE_DRIFT := [0, 1, -1, 0, 1, -1, 0, 1]
+const PLACE_DRIFT_STRAIGHT_ONLY := [false, true, false, false, true, false, false, false]
+## Sideways push for a drifting marble, m/s^2.
+const DRIFT_ACCEL := 0.6
+## A stretch counts as straight when the track turns less than this (radians, about 4 deg) over STRAIGHT_SPAN
+## samples either side of the marble.
+const STRAIGHT_MAX_TURN := 0.07
+const STRAIGHT_SPAN := 6
+
 
 class Tracker:
 	var marble: Marble
@@ -53,6 +67,8 @@ class Tracker:
 	var resets := 0
 	var piece_resets := {}
 	var steer_route := -1
+	## Race place, 0 = leading (finished marbles rank ahead of everyone still racing).
+	var place := 0
 	var steer_piece := -1
 	var finished := false
 	var tangent := Vector3.RIGHT
@@ -110,11 +126,21 @@ func update(delta: float, active: bool) -> void:
 	time += delta
 	for t in trackers:
 		_locate(t)
+	if active:
+		_rank()
+	for t in trackers:
 		if not active:
 			t.best_time = time
 			continue
 		_apply(t)
 		_check(t, delta)
+
+
+func _rank() -> void:
+	var order := trackers.duplicate()
+	order.sort_custom(_ahead)
+	for i in order.size():
+		(order[i] as Tracker).place = i
 
 
 static func nominal_speed(kind: String) -> float:
@@ -232,7 +258,7 @@ func _apply(t: Tracker) -> void:
 		var vh := Vector3(v.x, 0.0, v.z)
 		m.apply_central_force((e * STEER_K - vh * STEER_DAMP).limit_length(STEER_MAX) * m.mass)
 		return
-	var hi := nominal_speed(piece.kind) * PACE * HIGH_FRACTION
+	var hi := nominal_speed(piece.kind) * PACE * HIGH_FRACTION * _place_speed(t)
 	if _funnels.has(t.piece):
 		var f: Dictionary = _funnels[t.piece]
 		var c: Vector3 = f.center
@@ -267,7 +293,47 @@ func _apply(t: Tracker) -> void:
 		m.apply_central_force(tng * a * m.mass)
 	if paths[t.piece].size() > 1:
 		_steer(t, piece)
+	_drift(t, piece)
 
+
+static func _ahead(a: Tracker, b: Tracker) -> bool:
+	if a.finished != b.finished:
+		return a.finished
+	return a.progress > b.progress
+
+
+func _place_speed(t: Tracker) -> float:
+	return float(PLACE_SPEED[t.place]) if t.place < PLACE_SPEED.size() else 1.0
+
+
+## Sideways drift by race place. Never in the funnel or a T-piece (where marbles are
+## being steered to their route).
+func _drift(t: Tracker, piece: TrackPiece) -> void:
+	if t.place >= PLACE_DRIFT.size():
+		return
+	var dir := float(PLACE_DRIFT[t.place])
+	if dir == 0.0 or _funnels.has(t.piece):
+		return
+	if paths[t.piece].size() > 1 and t.s <= float(piece.params.get("trough_len", 6.5)) + 0.4:
+		return
+	if PLACE_DRIFT_STRAIGHT_ONLY[t.place] and not _on_straight(t):
+		return
+	var r := t.right
+	r.y = 0.0
+	if r.length() < 0.01:
+		return
+	t.marble.apply_central_force(r.normalized() * dir * DRIFT_ACCEL * t.marble.mass)
+
+
+func _on_straight(t: Tracker) -> bool:
+	var path: TrackPath = paths[t.piece][t.route]
+	var a := path.tangents[maxi(0, t.idx - STRAIGHT_SPAN)]
+	var b := path.tangents[mini(path.size() - 1, t.idx + STRAIGHT_SPAN)]
+	var ha := Vector2(a.x, a.z)
+	var hb := Vector2(b.x, b.z)
+	if ha.length() < 0.1 or hb.length() < 0.1:
+		return false
+	return absf(ha.angle_to(hb)) < STRAIGHT_MAX_TURN
 
 ## In the T-piece, pull the marble toward the route it's taking. Each marble is given its
 ## route by the piece's switch when it arrives, in turn, so the pack splits up the same way

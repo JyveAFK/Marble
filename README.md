@@ -71,7 +71,9 @@ for checking each export target runs rendering and physics.
    corkscrew, spiral) with one obstacle (peg board, diverter board, funnel
    spiral, wavy channel, S-shape, wavy S-shape, alternating toggle, one-off
    toggle, and crossovers with 2 to 6 lanes). Turning curves have a 30% chance
-   of low ridges or bumps on the inner side, which knock corner-cutters wide.
+   of low ridges or bumps on the inner side, angled forward so they push
+   corner-cutters toward the outside. Half of the toggles and crossovers have low
+   bumps along one route, so that route is a little slower.
 4. Each piece is snapped to the previous exit and checked against everything
    placed so far with a spatial hash; a clash means up to 10 retries, then
    backing up a piece. Far from the origin, turns lean back toward it, so the
@@ -118,6 +120,12 @@ hidden forces every physics tick:
 - **Switches and crossovers.** In the T-piece each marble is steered toward the
   route its switch handed it on arrival, so the pack splits up in turn with no
   gate in the way.
+- **Race-place rules.** To stop the order settling, each place gets its own tweak
+  (`TrackFlow.PLACE_*`), re-ranked every tick: 1st runs 3% slower; 2nd drifts
+  right on straights; 3rd drifts left; 4th runs 3% faster; 5th drifts right on
+  straights; 6th runs 1% faster and drifts left; 7th runs 2% faster; 8th drifts
+  right and runs 3% faster. Drifts are a gentle sideways push and are off in the
+  funnel and in a splitter's T-piece.
 - **Funnel.** Marbles are leaned inward on the bowl's flat outer ring and their
   orbit speed is braked more nearer the hole, so they spiral in and drop through;
   falling through the hole they're kept over the catch chute.

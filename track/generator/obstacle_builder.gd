@@ -10,6 +10,8 @@ const KINDS := ["peg_board", "diverter_board", "funnel", "wavy_channel", "s_chan
 ## scales every kind, so some tracks have none of a kind and some have several.
 const KIND_BIAS := {"diverter_board": 1.8, "wavy_channel": 1.6, "s_channel": 0.55, "wavy_s": 0.55,
 	"crossover_4way": 0.5, "crossover_5way": 0.4, "crossover_6way": 0.35}
+## Chance that a toggle or crossover gets low bumps along one of its routes.
+const ROUTE_BUMP_CHANCE := 0.5
 ## Chance that a track has none of a kind (TrackGenerator.ZERO_WEIGHT_CHANCE when not listed).
 const KIND_ZERO_CHANCE := {"diverter_board": 0.1, "wavy_channel": 0.1}
 
@@ -446,7 +448,36 @@ static func _multi_route(kind: String, rng: RandomNumberGenerator) -> PieceSpec:
 		full = full.resampled()
 		full.recompute_tangents(TrackConst.tangent(0.0, base), TrackConst.tangent(0.0, base))
 		full_routes.append(full)
-	return _finish_multi(kind, full_routes, trough_in, trough_out, route_sections, mode, initial, long_route, lx, n)
+	var spec := _finish_multi(kind, full_routes, trough_in, trough_out, route_sections, mode, initial, long_route, lx, n)
+	if rng.randf() < ROUTE_BUMP_CHANCE:
+		var bumpy := rng.randi_range(0, n - 1)
+		_add_route_bumps(spec, route_sections[bumpy], rng)
+		spec.params["bumpy_route"] = bumpy
+	return spec
+
+
+## Low half-buried balls along one route of a splitter, staggered side to side, so the
+## marbles sent that way lose a little time. Only on the gentler parts of the route.
+static func _add_route_bumps(spec: PieceSpec, route: TrackPath, rng: RandomNumberGenerator) -> void:
+	var radius := 0.12
+	var proud := rng.randf_range(0.05, 0.07)
+	var spacing := rng.randf_range(0.6, 0.9)
+	var items := []
+	var row := 0
+	var s := 2.6
+	while s < route.length() - 1.5:
+		var f := route.sample(s)
+		var t: Vector3 = f.tangent
+		if t.y > -0.35:
+			var lat := 0.28 if row % 2 == 0 else -0.28
+			var up: Vector3 = f.up
+			items.append(Transform3D(Basis.IDENTITY, f.pos + f.right * lat - up * (radius - proud)))
+			row += 1
+		s += spacing
+	if items.is_empty():
+		return
+	spec.parts.append({"type": "ridges", "style": "balls", "items": items, "radius": radius,
+		"length": 0.0, "color": "ridge"})
 
 
 static func _finish_multi(kind: String, full_routes: Array, trough_in: TrackPath, trough_out: TrackPath, sections: Array,
