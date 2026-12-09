@@ -201,13 +201,13 @@ func _init() -> void:
 		if bumps.size() != 2:
 			peg_ok = false
 			continue
-		var a: Transform3D = bumps[0]
-		var b: Transform3D = bumps[1]
-		var sa := _nearest_s(spec.path, a.origin)
-		var sb := _nearest_s(spec.path, b.origin)
+		var ba: Transform3D = bumps[0]
+		var bb: Transform3D = bumps[1]
+		var sa := _nearest_s(spec.path, ba.origin)
+		var sb := _nearest_s(spec.path, bb.origin)
 		var fa := spec.path.xform_at(sa)
-		var la := (a.origin - fa.origin).dot(fa.basis.z)
-		var lb := (b.origin - spec.path.xform_at(sb).origin).dot(spec.path.xform_at(sb).basis.z)
+		var la := (ba.origin - fa.origin).dot(fa.basis.z)
+		var lb := (bb.origin - spec.path.xform_at(sb).origin).dot(spec.path.xform_at(sb).basis.z)
 		if la * lb >= 0.0 or absf(sa - sb) < 1.0:
 			peg_ok = false
 	check(peg_ok, "peg boards have a staggered bumper on each side wall")
