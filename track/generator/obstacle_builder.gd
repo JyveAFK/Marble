@@ -297,7 +297,7 @@ static func _fork_post(rng: RandomNumberGenerator) -> PieceSpec:
 ## Each wall is a V that leans forward to its opening, so marbles always slide toward the
 ## gap and never sit pinned against a flat wall. After a gate (40% chance each) two angled
 ## guide walls pinch the lane into a short one-marble chokepoint before the next gate.
-const GATE_GAP_HALF := 0.42
+const GATE_GAP_HALF := 0.5
 
 
 static func _staggered_gates(rng: RandomNumberGenerator) -> PieceSpec:

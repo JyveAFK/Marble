@@ -29,6 +29,11 @@ const STEER_MAX := 8.0
 const OFF_TRACK_LATERAL := 0.9
 const OFF_TRACK_GRACE := 0.75
 const STUCK_TIME := 5.0
+## Jam breaker: a marble nearly stopped for this long gets a small random sideways nudge,
+## which breaks up two marbles wedged together in a gate or chokepoint.
+const JAM_SPEED := 0.3
+const JAM_TIME := 0.8
+const JAM_NUDGE := 0.9
 const STUCK_PROGRESS := 0.3
 ## Top speed in the run-out after the finish line.
 const RUNOUT_SPEED := 1.2
@@ -81,6 +86,8 @@ class Tracker:
 	var resets := 0
 	var piece_resets := {}
 	var steer_route := -1
+	## Seconds spent nearly stopped (see JAM_TIME).
+	var slow_time := 0.0
 	## Race place, 0 = leading (finished marbles rank ahead of everyone still racing).
 	var place := 0
 	## True while close behind another marble (see SLIPSTREAM_BOOST).
@@ -466,6 +473,14 @@ func _check(t: Tracker, delta: float) -> void:
 	if t.off_time > OFF_TRACK_GRACE:
 		reset_marble(t, "off track")
 		return
+	if m.linear_velocity.length() < JAM_SPEED:
+		t.slow_time += delta
+		if t.slow_time > JAM_TIME:
+			t.slow_time = 0.0
+			var side := 1.0 if rng.randf() < 0.5 else -1.0
+			m.apply_central_impulse((t.right * side + t.tangent * 0.4).normalized() * JAM_NUDGE * m.mass)
+	else:
+		t.slow_time = 0.0
 	if _funnel_circling(t) or _funnel_spiralling(t):
 		# Lapping the bowl on purpose, or still orbiting in towards the hole: not stuck.
 		t.best_progress = maxf(t.best_progress, t.progress)
