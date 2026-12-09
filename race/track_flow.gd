@@ -29,6 +29,10 @@ const STEER_MAX := 8.0
 const OFF_TRACK_LATERAL := 0.9
 const OFF_TRACK_GRACE := 0.75
 const STUCK_TIME := 5.0
+## Staggered gates: sideways pull toward the next opening (m/s^2 per metre, damping, cap).
+const GAP_STEER_K := 4.0
+const GAP_STEER_DAMP := 2.0
+const GAP_STEER_MAX := 3.0
 ## Jam breaker: a marble nearly stopped for this long gets a small random sideways nudge,
 ## which breaks up two marbles wedged together in a gate or chokepoint.
 const JAM_SPEED := 0.3
@@ -331,7 +335,10 @@ func _apply(t: Tracker) -> void:
 		m.apply_central_force(tng * a * m.mass)
 	if paths[t.piece].size() > 1:
 		_steer(t, piece)
-	_drift(t, piece)
+	if piece.kind == "staggered_gates":
+		_steer_to_gap(t, piece)
+	else:
+		_drift(t, piece)
 
 
 static func _ahead(a: Tracker, b: Tracker) -> bool:
@@ -384,6 +391,35 @@ func _circle(t: Tracker) -> void:
 		a = -minf(BRAKE_ACCEL, (v_o - v_orb) * 3.0)
 	if a != 0.0:
 		m.apply_central_force(orbit_dir * a * m.mass)
+
+
+## Staggered gates: ease the marble sideways toward the opening of the next gate, so the
+## pack funnels through the gaps instead of piling up against the walls.
+func _steer_to_gap(t: Tracker, piece: TrackPiece) -> void:
+	var gate_s: Array = piece.params.get("gate_s", [])
+	var gate_lat: Array = piece.params.get("gate_lat", [])
+	var gate_choke: Array = piece.params.get("gate_choke", [])
+	var target := 0.0
+	var found := false
+	for i in gate_s.size():
+		var sg := float(gate_s[i])
+		if i < gate_choke.size() and bool(gate_choke[i]) and t.s > sg - 0.2 and t.s < sg + 3.0:
+			# Through the chokepoint after this gate: aim for its middle.
+			found = true
+			break
+		if sg > t.s - 0.2:
+			target = float(gate_lat[i])
+			found = true
+			break
+	if not found:
+		return
+	var path: TrackPath = paths[t.piece][t.route]
+	var f := path.sample(t.s)
+	var r: Vector3 = f.right
+	var lat := (t.marble.global_position - (f.pos as Vector3)).dot(r)
+	var v_lat := t.marble.linear_velocity.dot(r)
+	var a := clampf((target - lat) * GAP_STEER_K - v_lat * GAP_STEER_DAMP, -GAP_STEER_MAX, GAP_STEER_MAX)
+	t.marble.apply_central_force(r * a * t.marble.mass)
 
 
 func _place_speed(t: Tracker) -> float:

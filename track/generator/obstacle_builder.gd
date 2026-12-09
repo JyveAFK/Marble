@@ -306,7 +306,8 @@ static func _staggered_gates(rng: RandomNumberGenerator) -> PieceSpec:
 	var gates := rng.randi_range(2, 3)
 	var spacing := rng.randf_range(3.5, 4.5)
 	var side := -1.0 if rng.randf() < 0.5 else 1.0
-	var slant := deg_to_rad(rng.randf_range(40.0, 50.0))
+	# Angle of each V wall from straight across: steep, so walls guide rather than block.
+	var slant := deg_to_rad(rng.randf_range(55.0, 62.0))
 	# Where each gate's opening is (lateral) and whether a chokepoint follows it.
 	var gaps := []
 	var chokes := []
@@ -364,7 +365,9 @@ static func _staggered_gates(rng: RandomNumberGenerator) -> PieceSpec:
 	spec.finish_local(0.0)
 	spec.est_time = spec.length / TrackConst.SPEED_BOARD + 1.0
 	spec.camera_hint = "overhead"
-	spec.params = {"gates": gates, "chokepoints": neck_count, "half_width": bh}
+	# Where each opening is, for TrackFlow to steer marbles toward the next one.
+	spec.params = {"gates": gates, "chokepoints": neck_count, "half_width": bh, "gate_s": at, "gate_lat": gaps,
+		"gate_choke": chokes}
 	return spec
 
 

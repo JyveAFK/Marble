@@ -99,7 +99,29 @@ static func _box(piece: Node3D, body: StaticBody3D, xf: Transform3D, size: Vecto
 		piece.add_child(gate)
 		return
 	piece.add_child(mi, true)
+	if role == "gate_wall":
+		# Gate walls are slick, so marbles pressed against them slide on toward the gap.
+		_slick_body(piece).add_child(cs, true)
+		return
 	body.add_child(cs, true)
+
+
+static var _slick: PhysicsMaterial
+
+
+static func _slick_body(piece: Node3D) -> StaticBody3D:
+	var existing := piece.get_node_or_null("Slick") as StaticBody3D
+	if existing != null:
+		return existing
+	if _slick == null:
+		_slick = PhysicsMaterial.new()
+		_slick.friction = 0.0
+		_slick.bounce = 0.1
+	var sb := StaticBody3D.new()
+	sb.name = "Slick"
+	sb.physics_material_override = _slick
+	piece.add_child(sb)
+	return sb
 
 
 static func _pegs(piece: Node3D, body: StaticBody3D, part: Dictionary) -> void:
