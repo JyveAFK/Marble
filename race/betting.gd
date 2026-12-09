@@ -29,6 +29,8 @@ static var season_race := 0
 ## Season points per marble (8 ints).
 static var season_points: Array = [0, 0, 0, 0, 0, 0, 0, 0]
 static var _loaded := false
+## Off in tests, so they never touch the player's saved wallet.
+static var save_enabled := true
 
 
 static func ensure_loaded() -> void:
@@ -47,6 +49,8 @@ static func ensure_loaded() -> void:
 
 
 static func save() -> void:
+	if not save_enabled:
+		return
 	var cfg := ConfigFile.new()
 	cfg.set_value("wallet", "coins", coins)
 	cfg.set_value("season", "number", season)

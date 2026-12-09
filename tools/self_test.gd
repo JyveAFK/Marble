@@ -247,6 +247,7 @@ func _init() -> void:
 
 	# M5 betting: payouts, the top-up when broke, and a season's champion.
 	Betting._loaded = true
+	Betting.save_enabled = false
 	Betting.coins = 100
 	var win_bet := Betting.place(2, 2, false)
 	check(Betting.coins == 75 and Betting.payout(win_bet, 1) == 25 * Betting.WIN_PAYOUT and Betting.payout(win_bet, 2) == 0,
