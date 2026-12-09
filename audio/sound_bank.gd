@@ -18,17 +18,6 @@ static func pick(sound: String) -> AudioStream:
 	return _load(SFX_DIR + file + ".wav")
 
 
-static func roll_loop() -> AudioStream:
-	var s := _load(SFX_DIR + "roll_loop.wav")
-	var wav := s as AudioStreamWAV
-	if wav != null and wav.loop_mode == AudioStreamWAV.LOOP_DISABLED:
-		# The WAV carries a loop chunk, but make sure in case the import didn't pick it up.
-		wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
-		wav.loop_begin = 0
-		wav.loop_end = int(wav.get_length() * wav.mix_rate)
-	return s
-
-
 static func race_music() -> AudioStream:
 	var s := _load(MUSIC_RACE)
 	if s is AudioStreamOggVorbis:

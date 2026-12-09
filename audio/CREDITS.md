@@ -7,7 +7,6 @@ so they can ship in any build with no attribution needed. Re-run the script to r
 
 | File | What it is |
 |---|---|
-| sfx/roll_loop.wav | Rolling rumble, looped per marble; volume and pitch follow speed |
 | sfx/clack_1..3.wav | Marble hitting marble |
 | sfx/peg_1..2.wav | Marble tapping a peg |
 | sfx/thud_1..2.wav | Landing on / knocking the channel, start gate |

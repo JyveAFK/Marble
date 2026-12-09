@@ -3,7 +3,11 @@ extends CanvasLayer
 ## Race screen UI, built in code: pre-race setup (seed, length, pick a marble), live
 ## standings, clock and finish window, camera buttons, and the results table.
 
+## Race lengths in minutes (about), shown by route name.
 const LENGTHS := [1.0, 3.0, 5.0, 10.0]
+const LENGTH_NAMES := ["Very short route", "Short route", "Medium route", "Long route"]
+## Shown while the track is being built.
+const LOADING_IMAGE := "res://LuvDGodot.png"
 
 var race: Race
 var _setup: PanelContainer
@@ -23,6 +27,7 @@ var _results_grid: GridContainer
 var _next_label: Label
 var _stop_button: Button
 var _message: Label
+var _loading: ColorRect
 var _refresh := 0.0
 
 
@@ -31,6 +36,7 @@ func setup(p_race: Race) -> void:
 	_make_setup()
 	_make_race_ui()
 	_make_results()
+	_make_loading()
 	_message = _label(22)
 	_message.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	_message.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -48,6 +54,39 @@ func _hide_all() -> void:
 	_results.visible = false
 	_message.visible = false
 	_toast.visible = false
+	_loading.visible = false
+
+
+## Loading screen: the LuvDGodot logo on black while the track builds.
+func _make_loading() -> void:
+	_loading = ColorRect.new()
+	_loading.color = Color.BLACK
+	_loading.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_loading.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_loading)
+	var tex := load(LOADING_IMAGE) as Texture2D
+	if tex == null:
+		push_warning("Loading image missing: " + LOADING_IMAGE)
+		return
+	var img := TextureRect.new()
+	img.texture = tex
+	img.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	img.offset_left = 40
+	img.offset_right = -40
+	img.offset_top = 40
+	img.offset_bottom = -90
+	img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	img.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_loading.add_child(img)
+	var note := _label(20)
+	note.text = "Building the track..."
+	note.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	note.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	note.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	note.offset_bottom = -40
+	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_loading.add_child(note)
 
 
 static func _label(size: int) -> Label:
@@ -93,8 +132,8 @@ func _make_setup() -> void:
 	rnd.pressed.connect(func() -> void: _seed_edit.text = str(randi() % 1000000))
 	row.add_child(rnd)
 	_length_opt = OptionButton.new()
-	for m in LENGTHS:
-		_length_opt.add_item("About %d minute%s" % [m, "" if m == 1.0 else "s"])
+	for label in LENGTH_NAMES:
+		_length_opt.add_item(label)
 	box.add_child(_length_opt)
 	var pl := Label.new()
 	pl.text = "Pick your marble"
@@ -160,7 +199,7 @@ func _on_start() -> void:
 
 func show_building() -> void:
 	_hide_all()
-	show_message("Building the track...")
+	_loading.visible = true
 
 
 func show_message(text: String) -> void:

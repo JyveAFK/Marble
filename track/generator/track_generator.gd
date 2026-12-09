@@ -88,8 +88,9 @@ func _pick_weights() -> void:
 	weights = PackedFloat32Array()
 	var any := false
 	for k in ObstacleBuilder.KINDS:
-		var w := 0.0 if rng.randf() < ZERO_WEIGHT_CHANCE else rng.randf_range(0.3, 1.0)
-		weights.append(w)
+		var zero_chance: float = ObstacleBuilder.KIND_ZERO_CHANCE.get(k, ZERO_WEIGHT_CHANCE)
+		var w := 0.0 if rng.randf() < zero_chance else rng.randf_range(0.3, 1.0)
+		weights.append(w * float(ObstacleBuilder.KIND_BIAS.get(k, 1.0)))
 		any = any or w > 0.0
 	if not any:
 		weights[rng.randi_range(0, weights.size() - 1)] = 1.0

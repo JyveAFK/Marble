@@ -1,6 +1,6 @@
 class_name RaceAudio
 extends Node3D
-## M3 race sound: impact sounds for every marble (pooled 3D players), switch clicks,
+## M3 race sound: impact sounds for every marble (pooled 3D players),
 ## countdown / go / finish cues and the music loop. The camera is the 3D listener, so the
 ## marble you're watching is the one you hear best.
 ##
@@ -51,14 +51,11 @@ func _make_player(bus: StringName) -> AudioStreamPlayer:
 	return p
 
 
-## Hooks up a freshly built race: impact sounds from every marble, clicks from every switch.
-func attach(marbles: Array[Marble], pieces: Array[TrackPiece]) -> void:
+## Hooks up a freshly built race: impact sounds from every marble. (Switches have no
+## visible gate any more, so they make no click.)
+func attach(marbles: Array[Marble], _pieces: Array[TrackPiece]) -> void:
 	for m in marbles:
 		m.impact.connect(_on_impact)
-	for p in pieces:
-		if p.route_switch != null:
-			var sw := p.route_switch
-			sw.switched.connect(func(_r: int) -> void: play_at("switch_flip", sw.global_position, -4.0))
 
 
 ## One-shot 3D sound at a point, pitch varied slightly so repeats don't sound identical.

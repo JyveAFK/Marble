@@ -33,7 +33,7 @@ const STUCK_PROGRESS := 0.3
 ## Top speed in the run-out after the finish line.
 const RUNOUT_SPEED := 1.2
 const MAX_RESETS_PER_PIECE := 2
-const FUNNEL_ORBIT := 0.85
+const FUNNEL_ORBIT := 0.9
 const FUNNEL_LOW_FRACTION := 0.55
 const FUNNEL_RING_PULL := 1.5
 
@@ -118,6 +118,8 @@ func update(delta: float, active: bool) -> void:
 
 
 static func nominal_speed(kind: String) -> float:
+	if ObstacleBuilder.is_multi_route(kind):
+		return TrackConst.SPEED_ROUTES
 	match kind:
 		"drop":
 			return TrackConst.SPEED_DROP
@@ -125,10 +127,8 @@ static func nominal_speed(kind: String) -> float:
 			return TrackConst.SPEED_BOARD
 		"funnel":
 			return TrackConst.SPEED_FUNNEL
-		"wavy_channel":
+		"wavy_channel", "s_channel", "wavy_s":
 			return TrackConst.SPEED_WAVY
-		"toggle_alternating", "toggle_one_off", "crossover", "crossover_3way":
-			return TrackConst.SPEED_ROUTES
 		"start_gate":
 			return 3.0
 	return TrackConst.SPEED_CURVE
@@ -269,21 +269,21 @@ func _apply(t: Tracker) -> void:
 		_steer(t, piece)
 
 
-## In the T-piece, pull the marble toward the route it's taking: the switch's open route,
-## or (plain crossover) a route picked when the marble arrived.
+## In the T-piece, pull the marble toward the route it's taking. Each marble is given its
+## route by the piece's switch when it arrives, in turn, so the pack splits up the same way
+## a gate would split it (there is no visible gate).
 func _steer(t: Tracker, piece: TrackPiece) -> void:
 	var trough: float = piece.params.get("trough_len", 6.5)
 	if t.s < 1.0 or t.s > trough + 0.4:
 		return
 	var routes: Array = paths[t.piece]
-	var target := 0
-	if piece.route_switch != null:
-		target = piece.route_switch.open_route
-	else:
-		if t.steer_piece != t.piece:
-			t.steer_piece = t.piece
+	if t.steer_piece != t.piece:
+		t.steer_piece = t.piece
+		if piece.route_switch != null:
+			t.steer_route = piece.route_switch.take_route()
+		else:
 			t.steer_route = rng.randi_range(0, routes.size() - 1)
-		target = t.steer_route
+	var target := clampi(t.steer_route, 0, routes.size() - 1)
 	var f := (routes[target] as TrackPath).sample(t.s)
 	var m := t.marble
 	var tng: Vector3 = f.tangent
