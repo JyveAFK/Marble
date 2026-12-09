@@ -73,7 +73,10 @@ for checking each export target runs rendering and physics.
    toggle, crossovers with 2 to 6 lanes, a pinball section with round bumpers or
    angled kickers, an occasional chokepoint that files the pack into a line, a
    centre-post fork, staggered gates (V walls with offset openings, sometimes a
-   chokepoint after a gate), step-down stairs, and a wide shallow dish). Turning curves have a 30% chance
+   chokepoint after a gate), step-down stairs, a wide shallow dish, and a split
+   chamber: an arrow of pegs splits the pack round a central island and the two
+   sides merge into one exit). Spirals loop at most twice, and a spiral or
+   corkscrew always opens into an obstacle rather than another curve. Turning curves have a 30% chance
    of low ridges or bumps on the inner side, angled forward so they push
    corner-cutters toward the outside. Half of the toggles and crossovers have low
    bumps along one route, so that route is a little slower.

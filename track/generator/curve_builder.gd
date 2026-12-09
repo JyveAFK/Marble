@@ -97,7 +97,8 @@ static func build(kind: String, rng: RandomNumberGenerator, start: Vector3, head
 				peak_deg = rng.randf_range(9.0, 12.0)
 				q = 0.15
 			else:
-				angle = TAU * rng.randf_range(1.0, 2.5)
+				# At most two turns, usually one or one and a half: long spirals get dull.
+				angle = TAU * (rng.randf_range(0.75, 1.5) if rng.randf() < 0.75 else rng.randf_range(1.5, 2.0))
 				radius = rng.randf_range(8.0, 14.0)
 				bank_deg = rng.randf_range(12.0, 20.0)
 				peak_deg = rng.randf_range(5.5, 7.5)
