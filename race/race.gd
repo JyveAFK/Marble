@@ -55,6 +55,7 @@ var report_mode := false
 var _cli := {}
 var _shot_done := false
 var _build_id := 0
+var audio: RaceAudio
 
 
 func _ready() -> void:
@@ -63,7 +64,7 @@ func _ready() -> void:
 			var kv := arg.substr(2).split("=", true, 1)
 			_cli[kv[0]] = kv[1] if kv.size() > 1 else "1"
 	if _cli.has("seed"):
-		config.seed = RaceConfig.seed_from_text(_cli.seed)
+		config.track_seed = RaceConfig.seed_from_text(_cli.seed)
 	if _cli.has("length"):
 		config.length_minutes = float(_cli.length)
 	if _cli.has("marble"):
@@ -73,6 +74,10 @@ func _ready() -> void:
 		# Dev aid for recording or checking long races: run the game N times faster.
 		Engine.time_scale = float(_cli.timescale)
 		Engine.max_physics_steps_per_frame = 32
+	audio = RaceAudio.new()
+	audio.name = "Audio"
+	add_child(audio)
+	audio.music_ducked()
 	hud.setup(self)
 	if _cli.has("autostart"):
 		start_race()
@@ -97,26 +102,29 @@ func start_race() -> void:
 	race_time = 0.0
 	end_time = -1.0
 	next_countdown = -1.0
-	DebugOverlay.seed_text = str(config.seed)
+	DebugOverlay.seed_text = str(config.track_seed)
 	hud.show_building()
 	await get_tree().process_frame
 	layout = TrackGenerator.generate(config)
 	if not layout.ok:
-		hud.show_message("Couldn't build a track for seed %d: %s" % [config.seed, layout.error])
+		hud.show_message("Couldn't build a track for seed %d: %s" % [config.track_seed, layout.error])
 		state = State.SETUP
 		return
 	await builder.build_async(layout)
 	if my_id != _build_id:
 		return
 	_spawn_marbles()
-	flow = TrackFlow.new(builder.pieces, marbles, config.seed)
+	flow = TrackFlow.new(builder.pieces, marbles, config.track_seed)
 	flow.marble_reset.connect(_on_marble_reset)
+	audio.attach(marbles, builder.pieces)
 	cam.setup(flow, layout.bounds())
 	watch(config.player_marble)
 	var finish: TrackPiece = builder.pieces[builder.pieces.size() - 1]
 	(finish.get_node("FinishLine") as Area3D).body_entered.connect(_on_finish_line)
 	countdown = COUNTDOWN_TIME
 	state = State.COUNTDOWN
+	audio.music_ducked()
+	audio.countdown_tick()
 	hud.show_race()
 
 
@@ -132,7 +140,7 @@ func _spawn_marbles() -> void:
 	var lanes := [0, 1, 2, 3, 4, 5, 6, 7]
 	var rng := RandomNumberGenerator.new()
 	if report_mode:
-		rng.seed = config.seed
+		rng.seed = config.track_seed
 	else:
 		rng.randomize()
 	for i in range(lanes.size() - 1, 0, -1):
@@ -153,10 +161,14 @@ func _physics_process(delta: float) -> void:
 	match state:
 		State.COUNTDOWN:
 			flow.update(delta, false)
+			var whole := ceili(countdown)
 			countdown -= delta
 			if countdown <= 0.0:
 				_open_gate()
+				audio.go()
 				state = State.RACING
+			elif ceili(countdown) != whole:
+				audio.countdown_tick()
 		State.RACING, State.FINISHED:
 			race_time += delta
 			flow.update(delta, true)
@@ -189,7 +201,7 @@ func display_time() -> float:
 ## Next track: seed + 1, same length and marble.
 func next_race() -> void:
 	next_countdown = -1.0
-	config.seed += 1
+	config.track_seed += 1
 	start_race()
 
 
@@ -224,6 +236,7 @@ func _on_finish_line(body: Node3D) -> void:
 	points[m.index] = POINTS[finish_order.size()] if in_window else 0
 	finish_order.append(m.index)
 	hud.on_finished(m, finish_order.size(), race_time, points[m.index])
+	audio.finished(finish_order.size(), m.index == config.player_marble)
 	if state == State.FINISHED:
 		hud.refresh_results(results())
 
@@ -234,6 +247,7 @@ func _end_race() -> void:
 	if not report_mode:
 		next_countdown = NEXT_RACE_DELAY
 	hud.show_results(results())
+	audio.results()
 	if not report_mode and _cli.has("quit"):
 		get_tree().quit()
 
@@ -260,7 +274,7 @@ func _on_marble_reset(m: Marble, reason: String) -> void:
 
 func _finish_report() -> void:
 	state = State.SETUP
-	var report := {"seed": config.seed, "minutes": config.length_minutes, "target": layout.target_time,
+	var report := {"seed": config.track_seed, "minutes": config.length_minutes, "target": layout.target_time,
 		"estimate": layout.est_time(), "first": first_finish, "results": results(),
 		"speeds": flow.measured_speeds(), "switches": _switch_report()}
 	print_report(report)

@@ -28,7 +28,7 @@ func _ready() -> void:
 			var kv := arg.substr(2).split("=", true, 1)
 			_cli[kv[0]] = kv[1]
 	if _cli.has("seed"):
-		config.seed = RaceConfig.seed_from_text(_cli.seed)
+		config.track_seed = RaceConfig.seed_from_text(_cli.seed)
 	if _cli.has("length"):
 		config.length_minutes = float(_cli.length)
 	_make_world()
@@ -110,7 +110,7 @@ func _make_ui() -> void:
 	help.add_theme_font_size_override("font_size", 12)
 	help.text = "Fly: right mouse + WASD, Q/E, Shift. Ride: +/-. H hides this panel."
 	box.add_child(help)
-	_seed_edit.text = str(config.seed)
+	_seed_edit.text = str(config.track_seed)
 	if _cli.has("piece"):
 		var kinds := ObstacleBuilder.KINDS + ["start_gate", "finish_gate"]
 		_show_opt.select(kinds.find(_cli.piece) + 1)
@@ -131,9 +131,9 @@ func regenerate() -> void:
 	if _busy:
 		return
 	_busy = true
-	config.seed = RaceConfig.seed_from_text(_seed_edit.text if _seed_edit.text != "" else "1")
+	config.track_seed = RaceConfig.seed_from_text(_seed_edit.text if _seed_edit.text != "" else "1")
 	config.length_minutes = LENGTHS[_length_opt.selected]
-	DebugOverlay.seed_text = str(config.seed)
+	DebugOverlay.seed_text = str(config.track_seed)
 	_stats.text = "Generating..."
 	await get_tree().process_frame
 	var show := _show_kind()
@@ -164,7 +164,7 @@ func _show_kind() -> String:
 ## Gallery view: one piece on its own, shaped by the current seed.
 func _single_piece_layout(kind: String) -> TrackLayout:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = config.seed
+	rng.seed = config.track_seed
 	var spec: PieceSpec
 	match kind:
 		"start_gate":
@@ -175,7 +175,7 @@ func _single_piece_layout(kind: String) -> TrackLayout:
 			spec = ObstacleBuilder.build(kind, rng)
 	spec.place(Vector3.ZERO, 0.0)
 	var l := TrackLayout.new()
-	l.seed = config.seed
+	l.track_seed = config.track_seed
 	l.pieces = [spec]
 	l.target_time = spec.est_time
 	return l

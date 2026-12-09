@@ -20,6 +20,12 @@ var _looking := false
 var _bounds := AABB()
 
 
+func _ready() -> void:
+	# The camera is moved every rendered frame in _process (from the marbles' interpolated
+	# transforms), so it must not be physics-interpolated itself.
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+
+
 func set_track(path: TrackPath, box: AABB) -> void:
 	_path = path
 	_bounds = box

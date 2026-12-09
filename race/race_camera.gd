@@ -22,6 +22,12 @@ var _bounds := AABB()
 var _snap := true
 
 
+func _ready() -> void:
+	# The camera is moved every rendered frame in _process (from the marbles' interpolated
+	# transforms), so it must not be physics-interpolated itself.
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+
+
 func setup(p_flow: TrackFlow, box: AABB) -> void:
 	flow = p_flow
 	_bounds = box

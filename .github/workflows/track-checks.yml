@@ -8,17 +8,28 @@ on:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
-      GODOT_VERSION: 4.7.2
+      # Same build as the dev machine's editor.
+      GODOT_VERSION: 4.8-rc2
     steps:
       - uses: actions/checkout@v4
       - name: Install Godot ${{ env.GODOT_VERSION }}
         run: |
-          curl -sSL -o godot.zip https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip
+          curl -sSL -o godot.zip https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip
           unzip -q godot.zip
-          mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 godot
+          mv Godot_v${GODOT_VERSION}_linux.x86_64 godot
       - name: Import project
         run: ./godot --headless --import
+      - name: Scripts parse with no errors or warnings
+        run: |
+          ./godot --headless --path . res://race/race.tscn --quit 2>&1 | tee load.log || true
+          for f in $(git ls-files '*.gd'); do
+            ./godot --headless --check-only -s "res://$f" 2>&1 | tee -a load.log || true
+          done
+          if grep -E "SCRIPT ERROR|Parse Error|GDScript::reload|Compile Error" load.log; then
+            echo "::error::GDScript errors or warnings (see above)"; exit 1
+          fi
       - name: Self test
         run: ./godot --headless -s res://tools/self_test.gd
       - name: Validate 200 seeds per race length
@@ -29,6 +40,8 @@ jobs:
         run: |
           for len in 1 3; do
             for seed in 1 2 3; do
-              ./godot --headless --fixed-fps 60 --path . res://race/race.tscn -- --seed=$seed --length=$len --autostart --report || exit 1
+              ./godot --headless --fixed-fps 60 --path . res://race/race.tscn -- --seed=$seed --length=$len --autostart --report 2>&1 | tee race.log
+              test ${PIPESTATUS[0]} -eq 0 || exit 1
+              if grep -E "SCRIPT ERROR|GDScript::reload|Physics interpolation" race.log; then exit 1; fi
             done
           done

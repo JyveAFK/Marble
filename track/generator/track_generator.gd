@@ -24,21 +24,21 @@ var curves_left := 0
 
 
 static func generate(config: RaceConfig) -> TrackLayout:
-	return generate_seed(config.seed, config.length_minutes)
+	return generate_seed(config.track_seed, config.length_minutes)
 
 
-static func generate_seed(seed: int, minutes: float) -> TrackLayout:
+static func generate_seed(p_seed: int, minutes: float) -> TrackLayout:
 	var gen := TrackGenerator.new()
-	return gen._run(seed, minutes)
+	return gen._run(p_seed, minutes)
 
 
-func _run(seed: int, minutes: float) -> TrackLayout:
+func _run(p_seed: int, minutes: float) -> TrackLayout:
 	var t0 := Time.get_ticks_usec()
 	var layout := TrackLayout.new()
-	layout.seed = seed
+	layout.track_seed = p_seed
 	layout.length_minutes = minutes
 	layout.target_time = minutes * 60.0
-	rng.seed = seed
+	rng.seed = p_seed
 	_pick_weights()
 	for i in ObstacleBuilder.KINDS.size():
 		layout.obstacle_weights[ObstacleBuilder.KINDS[i]] = weights[i]

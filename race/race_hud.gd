@@ -54,7 +54,7 @@ static func _label(size: int) -> Label:
 	var l := Label.new()
 	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_outline_color", Color.BLACK)
-	l.add_theme_constant_override("outline_size", maxi(2, size / 6))
+	l.add_theme_constant_override("outline_size", maxi(2, roundi(size / 6.0)))
 	return l
 
 
@@ -144,7 +144,7 @@ func _pick(i: int) -> void:
 func show_setup() -> void:
 	_hide_all()
 	var c: RaceConfig = race.config
-	_seed_edit.text = str(c.seed)
+	_seed_edit.text = str(c.track_seed)
 	_length_opt.select(maxi(0, LENGTHS.find(c.length_minutes)))
 	_pick(c.player_marble)
 	_setup.visible = true
@@ -152,7 +152,7 @@ func show_setup() -> void:
 
 func _on_start() -> void:
 	var c: RaceConfig = race.config
-	c.seed = RaceConfig.seed_from_text(_seed_edit.text if _seed_edit.text != "" else "1")
+	c.track_seed = RaceConfig.seed_from_text(_seed_edit.text if _seed_edit.text != "" else "1")
 	c.length_minutes = LENGTHS[_length_opt.selected]
 	c.player_marble = _picked
 	race.start_race()
@@ -264,7 +264,7 @@ func _process(delta: float) -> void:
 			_toast.visible = false
 	if _results.visible:
 		if race.next_countdown > 0.0:
-			_next_label.text = "Next race (seed %d) in %d..." % [race.config.seed + 1, ceili(race.next_countdown)]
+			_next_label.text = "Next race (seed %d) in %d..." % [race.config.track_seed + 1, ceili(race.next_countdown)]
 		else:
 			_next_label.text = ""
 	if not _clock.visible:
@@ -355,7 +355,7 @@ func _make_results() -> void:
 ## Setup panel with the next seed ready, so the player can switch marble and carry on.
 func _change_marble() -> void:
 	race.stop_countdown()
-	race.config.seed += 1
+	race.config.track_seed += 1
 	show_setup()
 
 
