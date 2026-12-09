@@ -53,8 +53,10 @@ jobs:
           R="xvfb-run -a -s '-screen 0 1280x720x24' ./godot --path . --rendering-driver opengl3 --rendering-method gl_compatibility"
           eval timeout 120 $R res://ui/title.tscn -- --shot=$PWD/shots/title.png 2>&1 | tee render.log || true
           eval timeout 120 $R res://ui/title.tscn -- --shot=$PWD/shots/options.png --options 2>&1 | tee -a render.log || true
-          eval timeout 120 $R res://race/race.tscn -- --shot=$PWD/shots/setup.png 2>&1 | tee -a render.log || true
-          eval timeout 240 $R res://race/race.tscn -- --seed=1 --length=1 --autostart --shot=$PWD/shots/race.png --shot_at=6 2>&1 | tee -a render.log || true
+          eval timeout 120 $R res://race/race.tscn -- --time=4 --shot=$PWD/shots/setup_night.png 2>&1 | tee -a render.log || true
+          eval timeout 240 $R res://race/race.tscn -- --seed=1 --length=1 --autostart --time=2 --shot=$PWD/shots/race.png --shot_at=6 2>&1 | tee -a render.log || true
+          eval timeout 240 $R res://race/race.tscn -- --seed=3 --length=1 --autostart --time=3 --shot=$PWD/shots/race_golden.png --shot_at=8 2>&1 | tee -a render.log || true
+          eval timeout 240 $R res://race/race.tscn -- --seed=4 --length=1 --autostart --time=4 --shot=$PWD/shots/race_night.png --shot_at=8 2>&1 | tee -a render.log || true
           eval timeout 420 $R res://race/race.tscn -- --seed=2 --length=1 --autostart --timescale=6 --shot_results --shot=$PWD/shots/end_card.png 2>&1 | tee -a render.log || true
           ls -la shots
           # The screenshots also go in the log (base64), for tools that can read logs but not artifacts.
@@ -62,7 +64,7 @@ jobs:
           if grep -E "SHADER ERROR|SCRIPT ERROR|Shader compilation failed" render.log; then
             echo "::error::Shader or script errors while rendering (see above)"; exit 1
           fi
-          test -f shots/title.png && test -f shots/race.png && test -f shots/setup.png && test -f shots/end_card.png
+          test -f shots/title.png && test -f shots/race.png && test -f shots/setup_night.png && test -f shots/end_card.png
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4

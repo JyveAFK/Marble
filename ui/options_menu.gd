@@ -1,10 +1,13 @@
 class_name OptionsMenu
 extends PanelContainer
-## Options screen (M4), built in code: audio volumes per bus with mute, graphics quality,
+## Options screen (M4), built in code: audio volumes per bus with mute, time of day (sky),
+## graphics quality,
 ## fullscreen and FPS readout, and chase-camera distance, drag speed and invert.
 ## Everything saves as soon as it changes. Used from the title screen and the race setup.
 
 signal closed
+
+var _time_opt: OptionButton
 
 const AUDIO_ROWS := [[&"Master", "Master volume"], [&"Music", "Music"], [&"SFX", "Sound effects"], [&"UI", "Menu sounds"]]
 
@@ -51,6 +54,9 @@ func _ready() -> void:
 	q.select(GameSettings.quality)
 	q.item_selected.connect(func(i: int) -> void: GameSettings.set_option("quality", i))
 	grid.add_child(q)
+	_row_label(grid, "Time of day")
+	_time_opt = time_picker()
+	grid.add_child(_time_opt)
 	if GameSettings.can_fullscreen():
 		_row_label(grid, "Fullscreen")
 		grid.add_child(_check(GameSettings.fullscreen, "fullscreen"))
@@ -113,3 +119,20 @@ func _check(on: bool, key: String) -> CheckBox:
 	c.button_pressed = on
 	c.toggled.connect(func(v: bool) -> void: GameSettings.set_option(key, v))
 	return c
+
+
+
+## Dropdown for the sky's time of day (also used on the race setup page).
+static func time_picker() -> OptionButton:
+	var t := OptionButton.new()
+	for n: String in Daylight.NAMES:
+		t.add_item(n)
+	t.select(GameSettings.time_of_day)
+	t.item_selected.connect(func(i: int) -> void: GameSettings.set_option("time_of_day", i))
+	return t
+
+
+func _notification(what: int) -> void:
+	# The setup page has its own time-of-day dropdown: show the current choice here too.
+	if what == NOTIFICATION_VISIBILITY_CHANGED and visible and _time_opt != null:
+		_time_opt.select(GameSettings.time_of_day)

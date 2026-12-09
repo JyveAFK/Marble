@@ -1,7 +1,7 @@
 class_name Marble
 extends RigidBody3D
-## One racing marble. All eight roll the same (the race is physics luck); they differ in
-## look only: colour, number, pattern (solid / striped / banded) and finish (glossy /
+## One racing marble. Each has small stats (STATS: speed, acceleration, weight, bounce,
+## balanced so none is simply better) and its own look: colour, number, pattern (solid / striped / banded) and finish (glossy /
 ## matte / metallic), all drawn by one shared shader (marble.gdshader).
 
 const NAMES := ["Red", "Orange", "Yellow", "Green", "Teal", "Blue", "Purple", "Pink"]
@@ -25,7 +25,6 @@ const IMPACT_COOLDOWN := 0.05
 ## True while touching the track (not just another marble).
 var on_track := false
 
-static var _physics_material: PhysicsMaterial
 
 var _prev_v := Vector3.ZERO
 var _prev_contacts := {}
@@ -49,15 +48,14 @@ static func create(i: int) -> Marble:
 
 func _build() -> void:
 	var r := TrackConst.MARBLE_RADIUS
-	mass = 1.0
+	mass = 1.0 + float(stat(2) - 3) * WEIGHT_PER_POINT
 	continuous_cd = true
 	can_sleep = false
 	angular_damp = 0.3
-	if _physics_material == null:
-		_physics_material = PhysicsMaterial.new()
-		_physics_material.friction = 0.5
-		_physics_material.bounce = 0.25
-	physics_material_override = _physics_material
+	var pm := PhysicsMaterial.new()
+	pm.friction = 0.5
+	pm.bounce = 0.25 + float(stat(3) - 3) * BOUNCE_PER_POINT
+	physics_material_override = pm
 	# Contacts are read in _integrate_forces for impact and rolling sounds.
 	contact_monitor = true
 	max_contacts_reported = 6
@@ -150,10 +148,42 @@ const LOOKS := [
 
 static var _shader: Shader
 
+## M6 marble stats, 1-5 each, every marble's adding up to 12 so none is simply better:
+## [speed, acceleration, weight, bounce]. Each point away from 3 is a small nudge (see
+## the *_PER_POINT constants), well under the race-place rules, so races stay chaotic.
+const STAT_NAMES := ["Speed", "Acceleration", "Weight", "Bounce"]
+const STATS := [
+	[4, 3, 2, 3], [3, 4, 3, 2], [2, 3, 4, 3], [3, 2, 3, 4],
+	[4, 2, 4, 2], [2, 4, 2, 4], [3, 3, 3, 3], [5, 3, 2, 2],
+]
+## Top speed: +-1.2% per point.
+const SPEED_PER_POINT := 0.012
+## Speed-up push on slow stretches: +-8% per point.
+const ACCEL_PER_POINT := 0.08
+## Mass (how hard it knocks others and how little it's knocked): +-6% per point.
+const WEIGHT_PER_POINT := 0.06
+## Bounciness: +-0.04 per point (0.25 at 3).
+const BOUNCE_PER_POINT := 0.04
+
 ## Pattern ("solid", "striped" or "banded"), finish ("glossy", "matte" or "metallic") and number.
 var style := "solid"
 var finish := "glossy"
 var number := 0
+
+
+## Stat k (0 speed, 1 acceleration, 2 weight, 3 bounce) of this marble, 1-5.
+func stat(k: int) -> int:
+	return int(STATS[index][k]) if index < STATS.size() else 3
+
+
+## Top speed factor from the speed stat (1.0 at 3).
+func speed_factor() -> float:
+	return 1.0 + float(stat(0) - 3) * SPEED_PER_POINT
+
+
+## Speed-up factor from the acceleration stat (1.0 at 3).
+func accel_factor() -> float:
+	return 1.0 + float(stat(1) - 3) * ACCEL_PER_POINT
 
 
 ## A material for one marble, from the one shared marble shader.

@@ -24,12 +24,19 @@ func _ready() -> void:
 		if _cli.has(key):
 			_play.call_deferred()
 			return
-	GameSettings.apply_scene(get_viewport(), ($WorldEnvironment as WorldEnvironment).environment, $Sun as DirectionalLight3D)
+	if _cli.has("time"):
+		GameSettings.time_of_day = clampi(int(_cli.time), 0, Daylight.NAMES.size() - 1)
+	_apply_graphics()
+	GameSettings.changed.connect(_apply_graphics)
 	_make_ui()
 	if _cli.has("shot"):
 		if _cli.has("options"):
 			_show_options()
 		_take_shot()
+
+
+func _apply_graphics() -> void:
+	GameSettings.apply_scene(get_viewport(), ($WorldEnvironment as WorldEnvironment).environment, $Sun as DirectionalLight3D)
 
 
 func _make_ui() -> void:

@@ -390,7 +390,7 @@ func _apply(t: Tracker) -> void:
 		# instead of letting them spiral down to the hole.
 		var lo := nominal * FUNNEL_LOW_FRACTION
 		if v_t < lo:
-			a = ASSIST_ACCEL * clampf((lo - v_t) / lo + 0.25, 0.0, 1.0)
+			a = ASSIST_ACCEL * m.accel_factor() * clampf((lo - v_t) / lo + 0.25, 0.0, 1.0)
 		else:
 			# Brake on the marble's whole horizontal speed (it may not be moving along
 			# the spiral), so it drops into a tighter orbit and on to the hole.
@@ -398,7 +398,7 @@ func _apply(t: Tracker) -> void:
 			if vh.length() > hi:
 				m.apply_central_force(-vh.normalized() * minf(BRAKE_ACCEL, (vh.length() - hi) * 3.0) * m.mass)
 	elif v_t < nominal:
-		a = ASSIST_ACCEL * clampf((nominal - v_t) / nominal * 1.5 + 0.15, 0.0, 1.0)
+		a = ASSIST_ACCEL * m.accel_factor() * clampf((nominal - v_t) / nominal * 1.5 + 0.15, 0.0, 1.0)
 	elif v_t > hi:
 		a = -minf(BRAKE_ACCEL, (v_t - hi) * 3.0)
 	if a != 0.0:
@@ -539,7 +539,7 @@ func _steer_to_gap(t: Tracker, piece: TrackPiece) -> void:
 
 func _place_speed(t: Tracker) -> float:
 	var k := float(PLACE_SPEED[t.place]) if t.place < PLACE_SPEED.size() else 1.0
-	return k * (SLIPSTREAM_BOOST if t.slipstream else 1.0)
+	return k * t.marble.speed_factor() * (SLIPSTREAM_BOOST if t.slipstream else 1.0)
 
 
 ## Sideways drift by race place. Never in the funnel or a T-piece (where marbles are

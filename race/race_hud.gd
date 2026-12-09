@@ -19,6 +19,9 @@ var race: Race
 var _setup: Control
 var _picker: MarblePicker
 var _picked_label: Label
+var _time_opt: OptionButton
+## Per stat, its five pip panels.
+var _stat_pips: Array = []
 var _options: OptionsMenu
 var _seed_edit: LineEdit
 var _length_opt: OptionButton
@@ -165,6 +168,11 @@ func _make_setup() -> void:
 	for label in LENGTH_NAMES:
 		_length_opt.add_item(label)
 	grid.add_child(_length_opt)
+	grid.add_child(UiStyle.label("Time of day", 20, UiStyle.INK_DIM))
+	_time_opt = OptionsMenu.time_picker()
+	_time_opt.custom_minimum_size = Vector2(0, 44)
+	_time_opt.add_theme_font_size_override("font_size", 20)
+	grid.add_child(_time_opt)
 
 	var pl := UiStyle.label("Pick your marble", 22)
 	pl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -177,6 +185,26 @@ func _make_setup() -> void:
 	_picked_label = UiStyle.label("", 22)
 	_picked_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	page.add_child(_picked_label)
+	# The picked marble's stats (M6): a row of five pips per stat.
+	var stats_row := HBoxContainer.new()
+	stats_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	stats_row.add_theme_constant_override("separation", 26)
+	page.add_child(stats_row)
+	for stat_name: String in Marble.STAT_NAMES:
+		var group := HBoxContainer.new()
+		group.add_theme_constant_override("separation", 4)
+		stats_row.add_child(group)
+		var l := UiStyle.label(stat_name, 15, UiStyle.INK_DIM)
+		l.custom_minimum_size = Vector2(0, 0)
+		group.add_child(l)
+		var pips: Array[Panel] = []
+		for k in 5:
+			var pip := Panel.new()
+			pip.custom_minimum_size = Vector2(12, 12)
+			pip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			group.add_child(pip)
+			pips.append(pip)
+		_stat_pips.append(pips)
 
 	# Options, Start race and Title in one row along the bottom.
 	var buttons := HBoxContainer.new()
@@ -209,6 +237,7 @@ func _show_options() -> void:
 func _hide_options() -> void:
 	_options.visible = false
 	_setup.visible = true
+	_time_opt.select(GameSettings.time_of_day)
 
 
 func _pick(i: int) -> void:
@@ -216,6 +245,15 @@ func _pick(i: int) -> void:
 	_picker.select(i)
 	_picked_label.text = "%d %s  (%s %s)" % [i + 1, Marble.NAMES[i], Marble.LOOKS[i][1], Marble.LOOKS[i][0]]
 	_picked_label.add_theme_color_override("font_color", (Marble.COLORS[i] as Color).lightened(0.3))
+	var c: Color = Marble.COLORS[i]
+	for k in _stat_pips.size():
+		var value := int(Marble.STATS[i][k])
+		var pips: Array[Panel] = _stat_pips[k]
+		for j in pips.size():
+			var sb := StyleBoxFlat.new()
+			sb.set_corner_radius_all(6)
+			sb.bg_color = c.lightened(0.2) if j < value else Color(UiStyle.INK, 0.12)
+			pips[j].add_theme_stylebox_override("panel", sb)
 	GameSettings.set_option("marble", i)
 
 

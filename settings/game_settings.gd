@@ -26,9 +26,16 @@ var orbit_speed := 1.0
 var invert_drag := false
 ## The marble last picked (0-7), on the title screen or the race setup.
 var marble := 0
+## Sky and light (Daylight.NAMES): 0 = match the player's clock.
+var time_of_day := 0
+## Track seed for this run of the game: the launch time as HHMMSS, then whatever seed
+## the last race used. Not saved, so every launch starts on a new track.
+var session_seed := 1
 
 
 func _ready() -> void:
+	var now := Time.get_time_dict_from_system()
+	session_seed = int(now.hour) * 10000 + int(now.minute) * 100 + int(now.second)
 	# Phones and browsers start on Medium; desktops on High.
 	quality = 1 if (OS.has_feature("web") or OS.has_feature("mobile")) else 2
 	var cfg := ConfigFile.new()
@@ -40,11 +47,12 @@ func _ready() -> void:
 		orbit_speed = clampf(float(cfg.get_value("camera", "orbit_speed", orbit_speed)), ORBIT_SPEED_MIN, ORBIT_SPEED_MAX)
 		invert_drag = bool(cfg.get_value("camera", "invert_drag", invert_drag))
 		marble = clampi(int(cfg.get_value("race", "marble", marble)), 0, 7)
+		time_of_day = clampi(int(cfg.get_value("graphics", "time_of_day", time_of_day)), 0, Daylight.NAMES.size() - 1)
 	_apply_window()
 
 
 ## Sets one option by name ("quality", "fullscreen", "show_fps", "camera_distance",
-## "orbit_speed", "invert_drag", "marble"), saves, and tells listeners.
+## "orbit_speed", "invert_drag", "marble", "time_of_day"), saves, and tells listeners.
 func set_option(key: String, value: Variant) -> void:
 	match key:
 		"quality":
@@ -61,6 +69,8 @@ func set_option(key: String, value: Variant) -> void:
 			invert_drag = bool(value)
 		"marble":
 			marble = clampi(int(value), 0, 7)
+		"time_of_day":
+			time_of_day = clampi(int(value), 0, Daylight.NAMES.size() - 1)
 		_:
 			push_warning("Unknown setting: " + key)
 			return
@@ -78,6 +88,7 @@ func save() -> void:
 	cfg.set_value("camera", "orbit_speed", orbit_speed)
 	cfg.set_value("camera", "invert_drag", invert_drag)
 	cfg.set_value("race", "marble", marble)
+	cfg.set_value("graphics", "time_of_day", time_of_day)
 	cfg.save(SAVE_PATH)
 
 
@@ -104,6 +115,8 @@ func apply_scene(viewport: Viewport, env: Environment, sun: DirectionalLight3D) 
 	if env != null:
 		env.ssil_enabled = quality >= 2
 		env.glow_enabled = quality >= 1
+	# Sky, sun and ambient light for the time of day (Match my clock reads the time now).
+	Daylight.apply(time_of_day, env, sun)
 	if sun != null:
 		sun.shadow_enabled = quality >= 1
 		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if quality >= 2 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
