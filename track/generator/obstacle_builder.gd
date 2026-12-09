@@ -266,7 +266,7 @@ static func _chokepoint(rng: RandomNumberGenerator) -> PieceSpec:
 
 ## The channel widens and a bouncy round post at the mouth splits it into two lanes with a
 ## low divider. Marbles that hit the post square on bounce back a little while the rest
-## rush past either side. Constant grade, so the divider sits flat on the floor.
+## rush past either side. Steady grade along the divider, so it sits flat on the floor.
 static func _fork_post(rng: RandomNumberGenerator) -> PieceSpec:
 	var g := deg_to_rad(rng.randf_range(5.0, 6.5))
 	var bh := rng.randf_range(1.6, 1.9)
@@ -274,7 +274,10 @@ static func _fork_post(rng: RandomNumberGenerator) -> PieceSpec:
 	var radius := rng.randf_range(0.3, 0.38)
 	var total := 4.0 + 1.0 + ld + 4.0
 	var spec := PieceSpec.new()
-	spec.path = _straight(Vector3.ZERO, 0.0, total, _const(g), piecewise([[3.0, HW], [ld + 2.0, bh], [total - ld - 5.0, HW]], 2.5))
+	var base := TrackConst.base_grade()
+	# Base grade at both connectors, steady grade g from before the post to past the divider.
+	var grade := piecewise([[2.5, base], [total - 5.0, g], [2.5, base]], 2.5)
+	spec.path = _straight(Vector3.ZERO, 0.0, total, grade, piecewise([[3.0, HW], [ld + 2.0, bh], [total - ld - 5.0, HW]], 2.5))
 	spec.add_channel(spec.path, "fork_post")
 	var s_post := 4.2
 	spec.parts.append({"type": "pinball", "style": "bumpers", "kick": false, "items": [spec.path.xform_at(s_post)],
@@ -321,7 +324,9 @@ static func _staggered_gates(rng: RandomNumberGenerator) -> PieceSpec:
 	var segs := [[3.0, HW], [total - 8.5, bh], [5.5, HW]]
 	var hw_fn := piecewise(segs, 2.5)
 	var spec := PieceSpec.new()
-	spec.path = _straight(Vector3.ZERO, 0.0, total, _const(g), hw_fn)
+	var base := TrackConst.base_grade()
+	var grade := piecewise([[2.5, base], [total - 5.0, g], [2.5, base]], 2.5)
+	spec.path = _straight(Vector3.ZERO, 0.0, total, grade, hw_fn)
 	spec.add_channel(spec.path, "staggered_gates")
 	var neck_count := 0
 	for i in gates:
