@@ -261,6 +261,8 @@ static func _pinball(piece: Node3D, part: Dictionary) -> void:
 		col.transform = xf
 		col.set_meta("sfx", "diverter")
 		body.add_child(col)
+		if not bool(part.get("kick", true)):
+			continue
 		var kick := PinballKicker.new()
 		kick.name = "Kicker%d" % (i + 1)
 		kick.style = part.style

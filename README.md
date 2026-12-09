@@ -71,7 +71,9 @@ for checking each export target runs rendering and physics.
    corkscrew, spiral) with one obstacle (peg board, diverter board, funnel
    spiral, wavy channel, S-shape, wavy S-shape, alternating toggle, one-off
    toggle, crossovers with 2 to 6 lanes, a pinball section with round bumpers or
-   angled kickers, and an occasional chokepoint that files the pack into a line). Turning curves have a 30% chance
+   angled kickers, an occasional chokepoint that files the pack into a line, a
+   centre-post fork, staggered gates (V walls with offset openings, sometimes a
+   chokepoint after a gate), step-down stairs, and a wide shallow dish). Turning curves have a 30% chance
    of low ridges or bumps on the inner side, angled forward so they push
    corner-cutters toward the outside. Half of the toggles and crossovers have low
    bumps along one route, so that route is a little slower.
