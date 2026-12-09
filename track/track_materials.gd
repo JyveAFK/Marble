@@ -53,3 +53,11 @@ static func get_material(name: String) -> StandardMaterial3D:
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_cache[name] = m
 	return m
+
+
+## The colour key a cached material was made for, or "" if it is not one of ours.
+static func name_of(mat: Material) -> String:
+	for key: String in _cache:
+		if _cache[key] == mat:
+			return key
+	return ""

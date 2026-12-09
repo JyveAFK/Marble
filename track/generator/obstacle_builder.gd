@@ -21,6 +21,9 @@ const HW := TrackConst.CHANNEL_HALF_WIDTH
 ## Distance from a board wall to the nearest peg centre: wide enough for a marble to roll
 ## through past the wall's rounded corner.
 const PEG_WALL_GAP := 0.95
+## Peg boards: a round bumper on each side wall (radius), and pegs kept this far clear of it.
+const PEG_BUMPER_RADIUS := 0.32
+const PEG_BUMPER_CLEAR := 0.62
 ## Diverter boards: the side wall is raised by this much, over this length, where each
 ## diverter meets it.
 const DIVERTER_WALL_RAISE := 0.35
@@ -148,6 +151,14 @@ static func _board(kind: String, rng: RandomNumberGenerator) -> PieceSpec:
 	if kind == "peg_board":
 		var dx := rng.randf_range(1.45, 1.8)
 		var dy := rng.randf_range(1.2, 1.5)
+		# One round bumper against each side wall, staggered, kicking marbles back in
+		# towards the middle. Pegs too close to a bumper are left out so nothing wedges.
+		var bumpers := []
+		var first_side := -1.0 if rng.randf() < 0.5 else 1.0
+		for k in 2:
+			var bs := b0 + lb * (rng.randf_range(0.3, 0.45) if k == 0 else rng.randf_range(0.55, 0.7))
+			var side := first_side if k == 0 else -first_side
+			bumpers.append(spec.path.xform_at(bs).translated_local(Vector3(0, 0, side * (bh - 0.02))))
 		var items := []
 		var row := 0
 		var s := b0 + 0.6
@@ -156,11 +167,19 @@ static func _board(kind: String, rng: RandomNumberGenerator) -> PieceSpec:
 			# Pegs keep PEG_WALL_GAP from the walls so a marble can't wedge between a peg and a wall.
 			var lat := -bh + PEG_WALL_GAP + (dx * 0.5 if row % 2 == 1 else 0.0)
 			while lat <= bh - PEG_WALL_GAP:
-				items.append([f.pos + f.right * lat, f.up])
+				var p: Vector3 = f.pos + f.right * lat
+				var clear := true
+				for bx: Transform3D in bumpers:
+					if bx.origin.distance_to(p) < PEG_BUMPER_RADIUS + PEG_BUMPER_CLEAR:
+						clear = false
+				if clear:
+					items.append([p, f.up])
 				lat += dx
 			row += 1
 			s += dy
 		spec.parts.append({"type": "pegs", "items": items, "radius": 0.09, "height": 0.5, "color": "peg"})
+		spec.parts.append({"type": "pinball", "style": "bumpers", "items": bumpers, "yaws": [0.0, 0.0],
+			"radius": PEG_BUMPER_RADIUS, "height": 0.45, "bar": Vector3.ONE, "color": "bumper"})
 		spec.params = {"variant": variant, "half_width": bh, "board_len": lb, "pegs": items.size(), "spacing": dx}
 		spec.camera_hint = "side"
 	else:

@@ -9,6 +9,8 @@ signal changed
 
 const SAVE_PATH := "user://settings.cfg"
 const QUALITY_NAMES := ["Low", "Medium", "High"]
+## Sun shadow reach per quality (metres from the camera); Low has no shadows.
+const SHADOW_DISTANCE := [0.0, 35.0, 55.0]
 const CAMERA_DISTANCE_MIN := 0.6
 const CAMERA_DISTANCE_MAX := 1.6
 const ORBIT_SPEED_MIN := 0.3
@@ -120,3 +122,9 @@ func apply_scene(viewport: Viewport, env: Environment, sun: DirectionalLight3D) 
 	if sun != null:
 		sun.shadow_enabled = quality >= 1
 		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if quality >= 2 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		# Shadows only near the camera, fading out: one shadow map stretched over 120 m
+		# gave stair-stepped edges, worst on web. Splits blend so their joins don't show.
+		sun.directional_shadow_max_distance = SHADOW_DISTANCE[quality]
+		sun.directional_shadow_fade_start = 0.75
+		sun.directional_shadow_blend_splits = true
+		sun.shadow_blur = 1.5

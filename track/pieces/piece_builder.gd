@@ -45,7 +45,44 @@ static func build(spec: PieceSpec, index: int, alt_color := false) -> TrackPiece
 				_switch(piece, part)
 	_concave(body, faces, "TrackShape", "track")
 	_concave(body, funnel_faces, "FunnelShape", "funnel")
+	merge_meshes(piece)
 	return piece
+
+
+## Merges the piece's plain meshes (channels, walls, boxes, bumpers...) into one mesh per
+## material, so a piece is a handful of draw calls instead of dozens. MultiMeshes (pegs,
+## ridges) and meshes inside moving bodies (the start gate) are left as they are.
+static func merge_meshes(piece: Node3D) -> void:
+	var groups := {}
+	for child in piece.get_children():
+		var mi := child as MeshInstance3D
+		if mi == null or mi.mesh == null or mi.material_override == null:
+			continue
+		var mat := mi.material_override
+		if not groups.has(mat):
+			groups[mat] = []
+		groups[mat].append(mi)
+	for mat: Material in groups:
+		var list: Array = groups[mat]
+		if list.size() < 2:
+			continue
+		var st := SurfaceTool.new()
+		for mi: MeshInstance3D in list:
+			for surf in mi.mesh.get_surface_count():
+				# De-index first: some meshes are indexed (BoxMesh) and some are not, and
+				# append_from cannot mix the two.
+				var flat := SurfaceTool.new()
+				flat.create_from(mi.mesh, surf)
+				flat.deindex()
+				st.append_from(flat.commit(), 0, mi.transform)
+		var merged := MeshInstance3D.new()
+		merged.name = "Merged"
+		merged.mesh = st.commit()
+		merged.material_override = mat
+		piece.add_child(merged, true)
+		for mi: MeshInstance3D in list:
+			piece.remove_child(mi)
+			mi.free()
 
 
 ## Collision for swept channels and the funnel bowl. sfx tags the shape for impact sounds

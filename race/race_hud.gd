@@ -216,7 +216,7 @@ func _make_setup() -> void:
 	go.custom_minimum_size.x = 340
 	buttons.add_child(go)
 	buttons.add_child(UiStyle.icon_button(Glyph.Kind.HOME, "Title screen", "Title", func() -> void: race.go_to_title()))
-	var dbg := UiStyle.text_button("Track debug", func() -> void: get_tree().change_scene_to_file("res://ui/track_debug.tscn"), false, 13, 30.0)
+	var dbg := UiStyle.text_button("Track overview", func() -> void: get_tree().change_scene_to_file("res://ui/track_debug.tscn"), false, 13, 30.0)
 	dbg.size_flags_vertical = Control.SIZE_SHRINK_END
 	buttons.add_child(dbg)
 	_options = OptionsMenu.new()
@@ -392,7 +392,7 @@ func _process(delta: float) -> void:
 			_clock.text = str(ceili(race.countdown))
 		Race.State.RACING:
 			if race.first_finish >= 0.0:
-				_clock.text = "%.1f   Finish window %.1fs" % [race.race_time, maxf(0.0, race.first_finish + Race.FINISH_WINDOW - race.race_time)]
+				_clock.text = "%.1f   Finish window %.1fs" % [race.race_time, maxf(0.0, race.first_finish + race.finish_window - race.race_time)]
 			else:
 				_clock.text = "%.1f" % race.race_time
 		_:
