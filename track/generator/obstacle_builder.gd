@@ -21,6 +21,10 @@ const HW := TrackConst.CHANNEL_HALF_WIDTH
 ## Distance from a board wall to the nearest peg centre: wide enough for a marble to roll
 ## through past the wall's rounded corner.
 const PEG_WALL_GAP := 0.95
+## Diverter boards: the side wall is raised by this much, over this length, where each
+## diverter meets it.
+const DIVERTER_WALL_RAISE := 0.35
+const DIVERTER_WALL_LEN := 1.6
 
 
 static func build(kind: String, rng: RandomNumberGenerator) -> PieceSpec:
@@ -170,6 +174,13 @@ static func _board(kind: String, rng: RandomNumberGenerator) -> PieceSpec:
 			var u: Vector3 = f.up
 			var center: Vector3 = f.pos + f.right * side * bh + d * ls * 0.5 + u * 0.2
 			spec.add_box(Transform3D(Basis(d, u, d.cross(u)), center), Vector3(ls, 0.4, 0.1), "diverter", "diverter")
+			# Raise the wall where the diverter meets it, so a marble riding up the
+			# diverter into the corner can't hop over the wall.
+			var wt: Vector3 = f.tangent
+			var wall_c: Vector3 = f.pos + f.right * side * (bh + TrackConst.WALL_THICKNESS * 0.5) \
+					+ u * (TrackConst.WALL_HEIGHT + DIVERTER_WALL_RAISE * 0.5)
+			spec.add_box(Transform3D(Basis(wt, u, wt.cross(u)), wall_c),
+					Vector3(DIVERTER_WALL_LEN, DIVERTER_WALL_RAISE, TrackConst.WALL_THICKNESS), "diverter_board", "wall_raise")
 			side = -side
 			s += spacing
 		spec.params = {"half_width": bh, "board_len": lb, "diverters": count}

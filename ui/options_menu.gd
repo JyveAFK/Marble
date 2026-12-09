@@ -1,0 +1,118 @@
+class_name OptionsMenu
+extends PanelContainer
+## Options screen (M4), built in code: audio volumes per bus with mute, graphics quality,
+## fullscreen and FPS readout, and chase-camera distance, drag speed and invert.
+## Everything saves as soon as it changes. Used from the title screen and the race setup.
+
+signal closed
+
+const AUDIO_ROWS := [[&"Master", "Master volume"], [&"Music", "Music"], [&"SFX", "Sound effects"], [&"UI", "Menu sounds"]]
+
+
+func _init() -> void:
+	name = "Options"
+	set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	grow_horizontal = Control.GROW_DIRECTION_BOTH
+	grow_vertical = Control.GROW_DIRECTION_BOTH
+	custom_minimum_size = Vector2(460, 0)
+
+
+func _ready() -> void:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	add_child(box)
+	var title := Label.new()
+	title.text = "Options"
+	title.add_theme_font_size_override("font_size", 28)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(title)
+
+	_heading(box, "Audio")
+	var grid := _grid(box, 3)
+	for row: Array in AUDIO_ROWS:
+		var bus: StringName = row[0]
+		_row_label(grid, row[1])
+		var slider := _slider(0.0, 1.0, 0.05, AudioSettings.get_volume(bus))
+		slider.value_changed.connect(func(v: float) -> void: AudioSettings.set_volume(bus, v))
+		grid.add_child(slider)
+		var mute := CheckBox.new()
+		mute.text = "Mute"
+		mute.button_pressed = AudioSettings.is_muted(bus)
+		mute.toggled.connect(func(on: bool) -> void: AudioSettings.set_muted(bus, on))
+		grid.add_child(mute)
+
+	_heading(box, "Graphics")
+	grid = _grid(box, 2)
+	_row_label(grid, "Quality")
+	var q := OptionButton.new()
+	for n: String in GameSettings.QUALITY_NAMES:
+		q.add_item(n)
+	q.select(GameSettings.quality)
+	q.item_selected.connect(func(i: int) -> void: GameSettings.set_option("quality", i))
+	grid.add_child(q)
+	if GameSettings.can_fullscreen():
+		_row_label(grid, "Fullscreen")
+		grid.add_child(_check(GameSettings.fullscreen, "fullscreen"))
+	_row_label(grid, "Show FPS")
+	grid.add_child(_check(GameSettings.show_fps, "show_fps"))
+
+	_heading(box, "Camera")
+	grid = _grid(box, 2)
+	_row_label(grid, "Follow distance")
+	var dist := _slider(GameSettings.CAMERA_DISTANCE_MIN, GameSettings.CAMERA_DISTANCE_MAX, 0.05, GameSettings.camera_distance)
+	dist.value_changed.connect(func(v: float) -> void: GameSettings.set_option("camera_distance", v))
+	grid.add_child(dist)
+	_row_label(grid, "Drag speed")
+	var orbit := _slider(GameSettings.ORBIT_SPEED_MIN, GameSettings.ORBIT_SPEED_MAX, 0.05, GameSettings.orbit_speed)
+	orbit.value_changed.connect(func(v: float) -> void: GameSettings.set_option("orbit_speed", v))
+	grid.add_child(orbit)
+	_row_label(grid, "Invert drag")
+	grid.add_child(_check(GameSettings.invert_drag, "invert_drag"))
+
+	var back := Button.new()
+	back.text = "Back"
+	back.custom_minimum_size = Vector2(0, 44)
+	back.pressed.connect(func() -> void: closed.emit())
+	box.add_child(back)
+
+
+func _heading(box: VBoxContainer, text: String) -> void:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", 20)
+	l.add_theme_color_override("font_color", Color("ffd23f"))
+	box.add_child(l)
+
+
+func _grid(box: VBoxContainer, columns: int) -> GridContainer:
+	var g := GridContainer.new()
+	g.columns = columns
+	g.add_theme_constant_override("h_separation", 12)
+	box.add_child(g)
+	return g
+
+
+func _row_label(grid: GridContainer, text: String) -> void:
+	var l := Label.new()
+	l.text = text
+	l.custom_minimum_size = Vector2(150, 0)
+	grid.add_child(l)
+
+
+func _slider(lo: float, hi: float, step: float, value: float) -> HSlider:
+	var s := HSlider.new()
+	s.min_value = lo
+	s.max_value = hi
+	s.step = step
+	s.value = value
+	s.custom_minimum_size = Vector2(200, 32)
+	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return s
+
+
+func _check(on: bool, key: String) -> CheckBox:
+	var c := CheckBox.new()
+	c.button_pressed = on
+	c.toggled.connect(func(v: bool) -> void: GameSettings.set_option(key, v))
+	return c

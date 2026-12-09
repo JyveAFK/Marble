@@ -7,7 +7,19 @@ development plan doc; this repo currently covers **M0 (project setup)**,
 
 ## Running it
 
-Open the folder in Godot 4.7.x and press Play. The main scene is the race screen:
+Open the folder in Godot 4.7.x and press Play. The game opens on the **title
+screen** (`ui/title.tscn`): the eight marbles turning under the lights, with
+**Play**, **Options** and **Quit** (Quit is hidden on phones and the web).
+
+**Options** (also on the race setup panel) sets Master, Music, Sound effects and
+Menu sounds volume with a mute each, graphics quality (Low, Medium, High),
+fullscreen (desktop) and the FPS readout, and the chase camera's follow
+distance, drag speed and invert. Everything saves as it changes
+(`user://audio.cfg`, `user://settings.cfg`; autoloads `AudioSettings` and
+`GameSettings`). Quality: Low turns off shadows, glow, SSIL and MSAA and draws
+3D at 75%; Medium has shadows, glow and 2x MSAA; High adds SSIL (desktop only).
+
+**Play** opens the race screen:
 
 - Type a seed (or press **Random**), pick a route (Very short, Short, Medium or
   Long: about 1, 3, 5 or 10 minutes), pick your marble and press **Start race**.
@@ -22,6 +34,9 @@ Open the folder in Godot 4.7.x and press Play. The main scene is the race screen
   countdown. **Select different marble** opens the setup with the next seed
   ready; **Stay here** stops the countdown.
 - Marbles start in random lanes each race.
+- Esc leaves the race and goes back to the setup; Esc again (or **Title
+  screen**) goes back to the title.
+- Race command-line options given to the title scene go straight on to the race.
 
 **Track debug screen** (button on the setup panel, or open
 `ui/track_debug.tscn`) is the M1 inspection screen:
@@ -52,9 +67,10 @@ for checking each export target runs rendering and physics.
 | `track/` | `TrackBuilder` (builds a layout a few pieces per frame), `TrackMaterials` (plastic palette). |
 | `camera/` | `DebugCamera` (fly, ride, overview). |
 | `race/` | Race screen (`race.tscn`): `Race` (race flow, finish window, points), `TrackFlow` (hidden assist forces, progress, checkpoint resets), `RaceCamera`, `RaceHud`. |
-| `marbles/` | `Marble`: the RigidBody3D marble (8 identical marbles, colour only). |
+| `marbles/` | `Marble`: the RigidBody3D marble (8 marbles that roll the same and differ in look), `marble.gdshader`: the one shared marble shader. |
+| `settings/` | `GameSettings` autoload (graphics and camera options). |
 | `world/` | Shared environment (sky, ambient light) used by the scenes. |
-| `ui/` | Track debug screen, `DebugOverlay` autoload (FPS, physics time, seed). |
+| `ui/` | Title screen, `OptionsMenu`, track debug screen, `DebugOverlay` autoload (FPS, physics time, seed). |
 | `tools/` | Headless validation, self tests, build benchmark, M0 test scene. |
 | `audio/` | Sounds and music (generated, CC0; see `audio/CREDITS.md`), `SoundBank`, the `AudioSettings` autoload. |
 
@@ -111,6 +127,25 @@ replaces them with measured values.
   a constant-grade log spiral), drop through the centre hole into a catch
   chute below and leave in a seeded direction.
 
+## Marble looks
+
+Every marble is drawn by one shader, `marbles/marble.gdshader`, with its own
+material settings: colour, number (pool-ball style, in a white spot on two
+sides), pattern (solid, striped, or banded with a thin white band and white
+poles) and finish (glossy, matte or metallic). Metal gets a soft fake studio
+reflection, since the race sky is black. The eight looks are in `Marble.LOOKS`:
+
+| # | Marble | Pattern | Finish |
+| --- | --- | --- | --- |
+| 1 | Red | solid | glossy |
+| 2 | Orange | striped | matte |
+| 3 | Yellow | solid | metallic |
+| 4 | Green | striped | glossy |
+| 5 | Teal | banded | metallic |
+| 6 | Blue | solid | matte |
+| 7 | Purple | striped | metallic |
+| 8 | Pink | banded | glossy |
+
 ## How the marbles roll (M2)
 
 Marbles are Jolt `RigidBody3D` spheres (radius 0.25 m, CCD on) rolling on the
@@ -132,7 +167,10 @@ hidden forces every physics tick:
   straights; 6th runs 2% faster and drifts left; 7th runs 4% faster; 8th drifts
   right and runs 6% faster. Drifts are a sideways push (1.4 m/s²) and are off in
   the funnel and in a splitter's T-piece. A marble tucked in close behind another
-  gets a 4% slipstream boost.
+  gets a 4% slipstream boost. Drift pushing into a nearby wall fades out over the
+  last 0.45 m (drift away from a wall is left alone), and a marble riding high up a
+  side wall is pulled back in and down, so drift can't carry a marble over the top.
+  On diverter boards the wall is 0.35 m higher where each diverter meets it.
 - **Pinball kicks.** Bumpers and kickers give a sideways shove on contact; the
   part that would send a marble back up the board is dropped, so marbles are
   deflected, never bounced back and forth.
@@ -190,7 +228,10 @@ and heading, samples are at most 0.25 m apart, every sample descends at 3
 degrees or more, no two pieces overlap (with vertical clearance where they
 pass over each other), crossover routes keep 1 m between passes, and the
 estimated time is within 10% of the target. The same checks run in GitHub
-Actions on every pull request (200 seeds per length), plus six race simulations.
+Actions on every pull request (200 seeds per length), plus six race simulations
+and a rendered check on the Compatibility renderer (under xvfb) that fails on
+shader errors and uploads screenshots of the title, options and a race as the
+`screenshots` artifact.
 
 ## Not done yet
 

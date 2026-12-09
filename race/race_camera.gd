@@ -6,6 +6,7 @@ extends Camera3D
 ##
 ## Drag with any mouse button (or a finger) to orbit around the marble or the track, the
 ## mouse wheel zooms, and a double click puts the camera back behind the marble.
+## Follow distance, drag speed and invert are set on the Options screen.
 
 enum Mode { FOLLOW, OVERVIEW }
 
@@ -82,8 +83,11 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _orbit(rel: Vector2) -> void:
-	_yaw -= rel.x * ORBIT_SPEED
-	_pitch = clampf(_pitch + rel.y * ORBIT_SPEED, PITCH_MIN, PITCH_MAX)
+	# Drag speed and invert come from the Options screen (GameSettings).
+	var k := ORBIT_SPEED * GameSettings.orbit_speed
+	var dy := -rel.y if GameSettings.invert_drag else rel.y
+	_yaw -= rel.x * k
+	_pitch = clampf(_pitch + dy * k, PITCH_MIN, PITCH_MAX)
 
 
 ## Turns a camera offset (camera minus the point it looks at) by the drag orbit.
@@ -111,7 +115,8 @@ func _process(delta: float) -> void:
 		_dir = dir
 	else:
 		_dir = _dir.slerp(dir, 1.0 - exp(-DIR_SMOOTH * delta)).normalized()
-	var want := mpos - _dir * BACK + Vector3.UP * HEIGHT
+	var d := GameSettings.camera_distance
+	var want := mpos - _dir * BACK * d + Vector3.UP * HEIGHT * d
 	if _snap:
 		_pos = want
 		_snap = false
