@@ -21,7 +21,8 @@ distance, drag speed and invert. Everything saves as it changes
 
 **Play** opens the race screen:
 
-- Type a seed (or press the dice for a random one), pick a route (Very short,
+- The seed starts as the time the game was launched (HHMMSS, e.g. 151403), then
+  carries on from the last race. Type another (or press the dice for a random one), pick a route (Very short,
   Short, Medium or Long: about 1, 3, 5 or 10 minutes), click your marble (the
   eight marbles turn in 3D; arrow keys work too) and press **Start race**. The
   marble you pick is remembered (also from the title screen).
@@ -132,6 +133,41 @@ replaces them with measured values.
 - **Funnel**: marbles enter tangentially, spiral down a cone (the centerline is
   a constant-grade log spiral), drop through the centre hole into a catch
   chute below and leave in a seeded direction.
+
+## Marble stats (M6)
+
+Each marble has four small stats, 1 to 5, shown as pips on the setup page under the
+picked marble. Every marble's stats add up to 12, so none is simply better
+(`Marble.STATS`). Each point away from 3 is a small nudge, well under the race-place
+rules, so races stay chaotic:
+
+| Stat | Per point | Effect |
+| --- | --- | --- |
+| Speed | +-1.2% | top speed it's pushed up to and braked above |
+| Acceleration | +-8% | the speed-up push on slow stretches |
+| Weight | +-6% mass | how hard it knocks others, and how little it's knocked |
+| Bounce | +-0.04 | bounciness (0.25 at 3) |
+
+| # | Marble | Speed | Accel | Weight | Bounce |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Red | 4 | 3 | 2 | 3 |
+| 2 | Orange | 3 | 4 | 3 | 2 |
+| 3 | Yellow | 2 | 3 | 4 | 3 |
+| 4 | Green | 3 | 2 | 3 | 4 |
+| 5 | Teal | 4 | 2 | 4 | 2 |
+| 6 | Blue | 2 | 4 | 2 | 4 |
+| 7 | Purple | 3 | 3 | 3 | 3 |
+| 8 | Pink | 5 | 3 | 2 | 2 |
+
+## Sky and time of day
+
+`world/sky.gdshader` is a light sky shader for every platform (web and phones too): a
+gradient from horizon to zenith, a sun or moon disc with a glow, and stars at night,
+with no TIME input so Godot only redraws it when a setting changes. `Daylight` sets the
+sky, the sun's angle and colour and the ambient light from presets: **Match my clock**
+(the default; blends Night, Morning, Midday and Golden hour by the player's local
+time), Morning, Midday, Golden hour, Night, or Black (the old black sky). Pick it from
+**Time of day** on the setup page or in Options (saved). `--time=N` sets it for one run.
 
 ## Marble looks
 

@@ -191,6 +191,14 @@ func _init() -> void:
 	check(loops_ok, "spirals loop at most twice, never stack, and open into an obstacle")
 
 	# Race-place rules cover all eight places.
+	var stats_ok := Marble.STATS.size() == 8
+	for row: Array in Marble.STATS:
+		var sum := 0
+		for v: int in row:
+			sum += v
+			stats_ok = stats_ok and v >= 1 and v <= 5
+		stats_ok = stats_ok and sum == 12 and row.size() == Marble.STAT_NAMES.size()
+	check(stats_ok, "marble stats are 1-5 and add up to 12 for every marble")
 	check(TrackFlow.DRIFT_WALL_FADE > TrackFlow.DRIFT_WALL_MIN and TrackFlow.WALL_GUARD_HEIGHT > TrackConst.MARBLE_RADIUS + 0.1,
 			"drift fades out near walls and the wall guard leaves resting marbles alone")
 	check(TrackFlow.PLACE_SPEED.size() == 8 and TrackFlow.PLACE_DRIFT.size() == 8 and TrackFlow.PLACE_DRIFT_STRAIGHT_ONLY.size() == 8,

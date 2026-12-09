@@ -6,7 +6,7 @@ extends Node3D
 ## the line inside it score points, later ones score nothing.
 ##
 ## Marbles start in random lanes. When the window closes the results show, and the next
-## race (seed + 1) starts after a 5 second countdown unless the player picks another marble.
+## race (seed + 1) starts after a 10 second countdown unless the player picks another marble.
 ##
 ## Keys: 1-8 watch a marble, Tab / Shift+Tab next / previous, Space your marble,
 ## O overview, R race again, N random new track and H hide/show the end card (after a
@@ -18,6 +18,8 @@ extends Node3D
 ## --shot=path.png --shot_at=seconds (screenshot during the race, then quit; with
 ## --shot_results the shot is of the end card instead; without --autostart, of the setup)
 ## --timescale=N (run N times faster, for checking long races)
+## --time=N time of day for this run (Daylight.NAMES: 0 clock, 1 morning, 2 midday,
+## 3 golden hour, 4 night, 5 black)
 
 signal race_done(report: Dictionary)
 
@@ -30,7 +32,7 @@ const POINTS := [10, 8, 6, 5, 4, 3, 2, 1]
 ## With --report, how long to keep going after the window for stragglers.
 const REPORT_TAIL := 120.0
 ## After the results show, the next race (seed + 1) starts after this many seconds.
-const NEXT_RACE_DELAY := 5.0
+const NEXT_RACE_DELAY := 10.0
 const TITLE_SCENE := "res://ui/title.tscn"
 
 @onready var builder: TrackBuilder = $Track
@@ -69,11 +71,17 @@ func _ready() -> void:
 		if arg.begins_with("--"):
 			var kv := arg.substr(2).split("=", true, 1)
 			_cli[kv[0]] = kv[1] if kv.size() > 1 else "1"
+	# A fresh launch starts on the time it was launched (HHMMSS); after that the seed
+	# carries on from the last race (GameSettings.session_seed).
+	config.track_seed = GameSettings.session_seed
 	if _cli.has("seed"):
 		config.track_seed = RaceConfig.seed_from_text(_cli.seed)
 	if _cli.has("length"):
 		config.length_minutes = float(_cli.length)
 	config.player_marble = GameSettings.marble
+	if _cli.has("time"):
+		# Time of day for this run only (Daylight.NAMES index), e.g. for screenshots.
+		GameSettings.time_of_day = clampi(int(_cli.time), 0, Daylight.NAMES.size() - 1)
 	if _cli.has("marble"):
 		config.player_marble = clampi(int(_cli.marble) - 1, 0, 7)
 	report_mode = _cli.has("report")
@@ -99,6 +107,8 @@ func _ready() -> void:
 
 ## Builds the track for the current config and lines the marbles up behind the gate.
 func start_race() -> void:
+	GameSettings.session_seed = config.track_seed
+	_apply_graphics()
 	_build_id += 1
 	var my_id := _build_id
 	state = State.BUILDING
