@@ -9,7 +9,7 @@ extends Node3D
 ## race (seed + 1) starts after a 5 second countdown unless the player picks another marble.
 ##
 ## Keys: 1-8 watch a marble, Tab / Shift+Tab next / previous, Space your marble,
-## O overview, R race again.
+## O overview, R race again, Esc back to the race setup (Esc again: title screen).
 ##
 ## Command line (after --): --seed=N --length=M --marble=1..8 --autostart
 ## --report (print results and measured speeds, wait for every marble, then quit;
@@ -29,6 +29,7 @@ const POINTS := [10, 8, 6, 5, 4, 3, 2, 1]
 const REPORT_TAIL := 120.0
 ## After the results show, the next race (seed + 1) starts after this many seconds.
 const NEXT_RACE_DELAY := 5.0
+const TITLE_SCENE := "res://ui/title.tscn"
 
 @onready var builder: TrackBuilder = $Track
 @onready var marbles_root: Node3D = $Marbles
@@ -79,6 +80,8 @@ func _ready() -> void:
 	add_child(audio)
 	audio.music_ducked()
 	hud.setup(self)
+	_apply_graphics()
+	GameSettings.changed.connect(_apply_graphics)
 	if _cli.has("autostart"):
 		start_race()
 	else:
@@ -326,6 +329,14 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
 	var k: int = event.keycode
+	if k == KEY_ESCAPE:
+		if state == State.SETUP:
+			go_to_title()
+		else:
+			back_to_setup()
+		return
+	if state == State.SETUP:
+		return
 	if k >= KEY_1 and k <= KEY_8:
 		watch(k - KEY_1)
 	elif k == KEY_TAB:
@@ -336,6 +347,28 @@ func _unhandled_input(event: InputEvent) -> void:
 		cam.toggle_overview()
 	elif k == KEY_R and state >= State.COUNTDOWN:
 		start_race()
+
+
+## Leaves the race (if one is on) and shows the setup panel.
+func back_to_setup() -> void:
+	_build_id += 1
+	state = State.SETUP
+	next_countdown = -1.0
+	cam.flow = null
+	cam.target = null
+	flow = null
+	_clear_marbles()
+	audio.music_ducked()
+	hud.show_setup()
+
+
+func go_to_title() -> void:
+	get_tree().change_scene_to_file(TITLE_SCENE)
+
+
+## Graphics quality from the Options screen (GameSettings).
+func _apply_graphics() -> void:
+	GameSettings.apply_scene(get_viewport(), ($WorldEnvironment as WorldEnvironment).environment, $Sun as DirectionalLight3D)
 
 
 func _take_shot() -> void:

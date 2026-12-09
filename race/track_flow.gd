@@ -55,6 +55,18 @@ const PLACE_DRIFT := [0, 1, -1, 0, 1, -1, 0, 1]
 const PLACE_DRIFT_STRAIGHT_ONLY := [false, true, false, false, true, false, false, false]
 ## Sideways push for a drifting marble, m/s^2.
 const DRIFT_ACCEL := 1.4
+## Drift near a wall: drift pushing INTO the nearer wall fades out from DRIFT_WALL_FADE
+## metres (gap between marble and wall) down to nothing at DRIFT_WALL_MIN, so a drifting
+## marble can't climb a wall or a diverter end. Drift away from a wall is never changed.
+const DRIFT_WALL_FADE := 0.45
+const DRIFT_WALL_MIN := 0.1
+## Wall guard (safety net): a marble within WALL_GUARD_GAP of a side wall and riding more
+## than WALL_GUARD_HEIGHT above the floor (centre height; resting is one radius) is pulled
+## back in and down before it can go over the top.
+const WALL_GUARD_GAP := 0.3
+const WALL_GUARD_HEIGHT := 0.5
+const WALL_GUARD_IN := 6.0
+const WALL_GUARD_DOWN := 5.0
 ## Slipstream: a marble tucked in close behind another (within SLIPSTREAM_GAP metres along
 ## the track and SLIPSTREAM_LATERAL sideways) runs this much faster, so it can pull out and
 ## pass, like a racing driver.
@@ -339,6 +351,7 @@ func _apply(t: Tracker) -> void:
 		_steer_to_gap(t, piece)
 	else:
 		_drift(t, piece)
+	_wall_guard(t)
 
 
 static func _ahead(a: Tracker, b: Tracker) -> bool:
@@ -444,7 +457,35 @@ func _drift(t: Tracker, piece: TrackPiece) -> void:
 	r.y = 0.0
 	if r.length() < 0.01:
 		return
-	t.marble.apply_central_force(r.normalized() * dir * DRIFT_ACCEL * t.marble.mass)
+	# Only drift pushing into the nearer wall is faded out; drift away from it stays.
+	var path: TrackPath = paths[t.piece][t.route]
+	var lat := (t.marble.global_position - path.points[t.idx]).dot(t.right)
+	var gap := path.half_widths[t.idx] - lat * dir - TrackConst.MARBLE_RADIUS
+	var k := clampf((gap - DRIFT_WALL_MIN) / (DRIFT_WALL_FADE - DRIFT_WALL_MIN), 0.0, 1.0)
+	if k <= 0.0:
+		return
+	t.marble.apply_central_force(r.normalized() * dir * DRIFT_ACCEL * k * t.marble.mass)
+
+
+## Safety net: a marble riding high up a side wall (or a diverter where it meets the wall)
+## is pulled back in toward the middle and down onto the floor.
+func _wall_guard(t: Tracker) -> void:
+	# Not in the bowl, not dropping through a hole, and only while it's touching the
+	# track (a marble in the air off a step or a kicker is left to land).
+	if _funnels.has(t.piece) or t.tangent.y < -0.5 or not t.marble.on_track:
+		return
+	var path: TrackPath = paths[t.piece][t.route]
+	var rel := t.marble.global_position - path.points[t.idx]
+	var lat := rel.dot(t.right)
+	var gap := path.half_widths[t.idx] - absf(lat) - TrackConst.MARBLE_RADIUS
+	if gap > WALL_GUARD_GAP or rel.dot(t.up) < WALL_GUARD_HEIGHT:
+		return
+	var m := t.marble
+	var inward := -t.right * signf(lat)
+	# Cancel any outward speed too, so it doesn't carry on over.
+	var v_out := -m.linear_velocity.dot(inward)
+	var a_in := WALL_GUARD_IN + maxf(v_out, 0.0) * 4.0
+	m.apply_central_force((inward * a_in - t.up * WALL_GUARD_DOWN) * m.mass)
 
 
 func _on_straight(t: Tracker) -> bool:

@@ -1,7 +1,7 @@
 class_name RaceHud
 extends CanvasLayer
-## Race screen UI, built in code: pre-race setup (seed, length, pick a marble), live
-## standings, clock and finish window, camera buttons, and the results table.
+## Race screen UI, built in code: pre-race setup (seed, length, pick a marble, Options,
+## back to the title screen), live standings, clock and finish window, camera buttons, and the results table.
 
 ## Race lengths in minutes (about), shown by route name.
 const LENGTHS := [1.0, 3.0, 5.0, 10.0]
@@ -11,6 +11,7 @@ const LOADING_IMAGE := "res://LuvDGodot.png"
 
 var race: Race
 var _setup: PanelContainer
+var _options: OptionsMenu
 var _seed_edit: LineEdit
 var _length_opt: OptionButton
 var _pick_buttons: Array[Button] = []
@@ -48,6 +49,7 @@ func setup(p_race: Race) -> void:
 
 func _hide_all() -> void:
 	_setup.visible = false
+	_options.visible = false
 	_standings_panel.visible = false
 	_clock.visible = false
 	_watch_bar.visible = false
@@ -145,7 +147,7 @@ func _make_setup() -> void:
 		var b := Button.new()
 		b.toggle_mode = true
 		b.custom_minimum_size = Vector2(96, 44)
-		b.text = Marble.NAMES[i]
+		b.text = "%d %s" % [i + 1, Marble.NAMES[i]]
 		var sb := StyleBoxFlat.new()
 		sb.bg_color = Marble.COLORS[i]
 		sb.set_corner_radius_all(22)
@@ -168,10 +170,37 @@ func _make_setup() -> void:
 	go.custom_minimum_size = Vector2(0, 48)
 	go.pressed.connect(_on_start)
 	box.add_child(go)
+	var row2 := HBoxContainer.new()
+	row2.add_theme_constant_override("separation", 8)
+	box.add_child(row2)
+	var opts := Button.new()
+	opts.text = "Options"
+	opts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	opts.pressed.connect(_show_options)
+	row2.add_child(opts)
+	var back := Button.new()
+	back.text = "Title screen"
+	back.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	back.pressed.connect(func() -> void: race.go_to_title())
+	row2.add_child(back)
 	var dbg := Button.new()
 	dbg.text = "Track debug screen"
 	dbg.pressed.connect(func() -> void: get_tree().change_scene_to_file("res://ui/track_debug.tscn"))
 	box.add_child(dbg)
+	_options = OptionsMenu.new()
+	_options.visible = false
+	_options.closed.connect(_hide_options)
+	add_child(_options)
+
+
+func _show_options() -> void:
+	_setup.visible = false
+	_options.visible = true
+
+
+func _hide_options() -> void:
+	_options.visible = false
+	_setup.visible = true
 
 
 func _pick(i: int) -> void:

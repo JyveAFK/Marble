@@ -1,7 +1,8 @@
 class_name Marble
 extends RigidBody3D
-## One racing marble. All eight are identical apart from colour: the race is pure
-## physics luck. The look is clean, opaque plastic with a white band so the roll shows.
+## One racing marble. All eight roll the same (the race is physics luck); they differ in
+## look only: colour, number, pattern (solid / striped / banded) and finish (glossy /
+## matte / metallic), all drawn by one shared shader (marble.gdshader).
 
 const NAMES := ["Red", "Orange", "Yellow", "Green", "Teal", "Blue", "Purple", "Pink"]
 const COLORS := [Color("e63946"), Color("f4842d"), Color("f6c90e"), Color("3bb273"),
@@ -38,6 +39,9 @@ static func create(i: int) -> Marble:
 	m.index = i
 	m.marble_name = NAMES[i]
 	m.color = COLORS[i]
+	m.style = LOOKS[i][0]
+	m.finish = LOOKS[i][1]
+	m.number = i + 1
 	m.name = "Marble%d_%s" % [i + 1, m.marble_name]
 	m._build()
 	return m
@@ -71,7 +75,7 @@ func _build() -> void:
 	var mi := MeshInstance3D.new()
 	mi.name = "Mesh"
 	mi.mesh = mesh
-	mi.material_override = make_material(color)
+	mi.material_override = make_material(color, style, finish, number)
 	add_child(mi)
 
 
@@ -131,23 +135,39 @@ static func surface_kind(other: Object, shape_idx: int) -> String:
 	return "track"
 
 
-## Plastic material with a white band round the equator and white pole dots.
-static func make_material(c: Color) -> StandardMaterial3D:
-	var w := 64
-	var h := 32
-	var img := Image.create(w, h, false, Image.FORMAT_RGB8)
-	for y in h:
-		var v := (float(y) + 0.5) / float(h)
-		var band := absf(v - 0.5) < 0.07 or v < 0.1 or v > 0.9
-		for x in w:
-			img.set_pixel(x, y, Color.WHITE if band else c)
-	var m := StandardMaterial3D.new()
-	m.albedo_texture = ImageTexture.create_from_image(img)
-	m.roughness = 0.22
-	m.metallic_specular = 0.6
-	m.clearcoat_enabled = true
-	m.clearcoat = 0.5
-	m.clearcoat_roughness = 0.15
+## How each marble looks, by index: pattern and finish (see marble.gdshader). Every marble
+## also carries its number (index + 1), pool-ball style.
+const STYLES := ["solid", "striped", "banded"]
+const FINISHES := {
+	"glossy": {"metallic": 0.0, "roughness": 0.12, "specular": 0.75, "sheen": 0.25},
+	"matte": {"metallic": 0.0, "roughness": 0.75, "specular": 0.3, "sheen": 0.0},
+	"metallic": {"metallic": 0.85, "roughness": 0.28, "specular": 0.5, "sheen": 0.6},
+}
+const LOOKS := [
+	["solid", "glossy"], ["striped", "matte"], ["solid", "metallic"], ["striped", "glossy"],
+	["banded", "metallic"], ["solid", "matte"], ["striped", "metallic"], ["banded", "glossy"],
+]
+
+static var _shader: Shader
+
+## Pattern ("solid", "striped" or "banded"), finish ("glossy", "matte" or "metallic") and number.
+var style := "solid"
+var finish := "glossy"
+var number := 0
+
+
+## A material for one marble, from the one shared marble shader.
+static func make_material(c: Color, p_style := "solid", p_finish := "glossy", p_number := 0) -> ShaderMaterial:
+	if _shader == null:
+		_shader = load("res://marbles/marble.gdshader") as Shader
+	var m := ShaderMaterial.new()
+	m.shader = _shader
+	m.set_shader_parameter("base_color", c)
+	m.set_shader_parameter("style", maxi(STYLES.find(p_style), 0))
+	m.set_shader_parameter("number", p_number)
+	var f: Dictionary = FINISHES.get(p_finish, FINISHES.glossy)
+	for key: String in f:
+		m.set_shader_parameter(key, f[key])
 	return m
 
 

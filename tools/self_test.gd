@@ -92,9 +92,17 @@ func _init() -> void:
 					kinds_ok = false
 	check(kinds_ok, "every obstacle kind builds (crossovers up to 6 lanes, no gates)")
 	var div := {}
+	var raised_ok := true
 	for i in 60:
 		var spec := ObstacleBuilder.build("diverter_board", rng)
 		div[spec.params.diverters] = true
+		var raises := 0
+		for part in spec.parts:
+			if part.type == "box" and part.role == "wall_raise":
+				raises += 1
+		if raises != int(spec.params.diverters):
+			raised_ok = false
+	check(raised_ok, "diverter boards raise the wall where each diverter meets it")
 	check(div.size() == 5 and div.has(1) and div.has(5), "diverter boards come with 1 to 5 diverters (got %s)" % [div.keys()])
 	sw.free()
 
@@ -156,6 +164,8 @@ func _init() -> void:
 	check(loops_ok, "spirals loop at most twice, never stack, and open into an obstacle")
 
 	# Race-place rules cover all eight places.
+	check(TrackFlow.DRIFT_WALL_FADE > TrackFlow.DRIFT_WALL_MIN and TrackFlow.WALL_GUARD_HEIGHT > TrackConst.MARBLE_RADIUS + 0.1,
+			"drift fades out near walls and the wall guard leaves resting marbles alone")
 	check(TrackFlow.PLACE_SPEED.size() == 8 and TrackFlow.PLACE_DRIFT.size() == 8 and TrackFlow.PLACE_DRIFT_STRAIGHT_ONLY.size() == 8,
 		"race-place speed and drift rules cover 8 places")
 

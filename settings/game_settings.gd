@@ -1,0 +1,103 @@
+extends Node
+## Autoload "GameSettings": graphics and camera options from the Options screen, saved
+## between runs (audio volumes live in AudioSettings).
+##
+## Graphics quality: 0 Low, 1 Medium, 2 High. The race scene calls apply_scene() on its
+## WorldEnvironment and Sun, and again whenever a setting changes.
+
+signal changed
+
+const SAVE_PATH := "user://settings.cfg"
+const QUALITY_NAMES := ["Low", "Medium", "High"]
+const CAMERA_DISTANCE_MIN := 0.6
+const CAMERA_DISTANCE_MAX := 1.6
+const ORBIT_SPEED_MIN := 0.3
+const ORBIT_SPEED_MAX := 2.5
+
+## 0 Low, 1 Medium, 2 High.
+var quality := 2
+var fullscreen := false
+var show_fps := true
+## Chase camera distance, x the normal distance behind and above the marble.
+var camera_distance := 1.0
+## Drag-to-orbit speed, x normal.
+var orbit_speed := 1.0
+## Drag up looks down (and the other way round).
+var invert_drag := false
+
+
+func _ready() -> void:
+	# Phones and browsers start on Medium; desktops on High.
+	quality = 1 if (OS.has_feature("web") or OS.has_feature("mobile")) else 2
+	var cfg := ConfigFile.new()
+	if cfg.load(SAVE_PATH) == OK:
+		quality = clampi(int(cfg.get_value("graphics", "quality", quality)), 0, 2)
+		fullscreen = bool(cfg.get_value("graphics", "fullscreen", fullscreen))
+		show_fps = bool(cfg.get_value("graphics", "show_fps", show_fps))
+		camera_distance = clampf(float(cfg.get_value("camera", "distance", camera_distance)), CAMERA_DISTANCE_MIN, CAMERA_DISTANCE_MAX)
+		orbit_speed = clampf(float(cfg.get_value("camera", "orbit_speed", orbit_speed)), ORBIT_SPEED_MIN, ORBIT_SPEED_MAX)
+		invert_drag = bool(cfg.get_value("camera", "invert_drag", invert_drag))
+	_apply_window()
+
+
+## Sets one option by name ("quality", "fullscreen", "show_fps", "camera_distance",
+## "orbit_speed", "invert_drag"), saves, and tells listeners.
+func set_option(key: String, value: Variant) -> void:
+	match key:
+		"quality":
+			quality = clampi(int(value), 0, 2)
+		"fullscreen":
+			fullscreen = bool(value)
+		"show_fps":
+			show_fps = bool(value)
+		"camera_distance":
+			camera_distance = clampf(float(value), CAMERA_DISTANCE_MIN, CAMERA_DISTANCE_MAX)
+		"orbit_speed":
+			orbit_speed = clampf(float(value), ORBIT_SPEED_MIN, ORBIT_SPEED_MAX)
+		"invert_drag":
+			invert_drag = bool(value)
+		_:
+			push_warning("Unknown setting: " + key)
+			return
+	_apply_window()
+	save()
+	changed.emit()
+
+
+func save() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("graphics", "quality", quality)
+	cfg.set_value("graphics", "fullscreen", fullscreen)
+	cfg.set_value("graphics", "show_fps", show_fps)
+	cfg.set_value("camera", "distance", camera_distance)
+	cfg.set_value("camera", "orbit_speed", orbit_speed)
+	cfg.set_value("camera", "invert_drag", invert_drag)
+	cfg.save(SAVE_PATH)
+
+
+## True where a fullscreen switch makes sense (not phones or browsers).
+static func can_fullscreen() -> bool:
+	return not (OS.has_feature("web") or OS.has_feature("mobile"))
+
+
+func _apply_window() -> void:
+	DebugOverlay.visible = show_fps
+	if DisplayServer.get_name() == "headless" or not can_fullscreen():
+		return
+	var want := DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen else DisplayServer.WINDOW_MODE_WINDOWED
+	if DisplayServer.window_get_mode() != want:
+		DisplayServer.window_set_mode(want)
+
+
+## Applies the graphics quality to a scene's viewport, environment and sun.
+## Low: no shadows, glow or SSIL, no MSAA, 3D drawn at 75% and scaled up.
+## Medium: shadows, glow and 2x MSAA. High: adds SSIL (Forward+ only) and softer shadows.
+func apply_scene(viewport: Viewport, env: Environment, sun: DirectionalLight3D) -> void:
+	viewport.msaa_3d = Viewport.MSAA_DISABLED if quality == 0 else Viewport.MSAA_2X
+	viewport.scaling_3d_scale = 0.75 if quality == 0 else 1.0
+	if env != null:
+		env.ssil_enabled = quality >= 2
+		env.glow_enabled = quality >= 1
+	if sun != null:
+		sun.shadow_enabled = quality >= 1
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if quality >= 2 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
