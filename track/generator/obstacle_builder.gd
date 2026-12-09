@@ -144,7 +144,8 @@ static func _wavy(rng: RandomNumberGenerator) -> PieceSpec:
 static func _funnel(rng: RandomNumberGenerator) -> PieceSpec:
 	var g := TrackConst.base_grade()
 	var rp := rng.randf_range(3.0, 4.0)
-	var rim := rp + 0.8
+	# The rim sits exactly at the entry chute's outer wall, so the two walls meet with no gap.
+	var rim := rp + HW
 	var k := rng.randf_range(0.45, 0.6)
 	var gf := deg_to_rad(rng.randf_range(TrackConst.BASE_GRADE_DEG + 1.0, TrackConst.BASE_GRADE_DEG + 2.5))
 	var tg := tan(gf)
@@ -190,30 +191,25 @@ static func _funnel(rng: RandomNumberGenerator) -> PieceSpec:
 
 	var spec := PieceSpec.new()
 	spec.path = main
-	# Entry chute: drop the right wall where it reaches into the bowl.
+	# Entry chute: drop the right wall from where it reaches the rim. The rim wall's gap
+	# runs from that point round to the chute's end, where the chute's left wall meets
+	# the rim tangentially, so the joins are closed on both sides.
 	var split_s := lc
+	var gap_from := 0.0
 	for i in chute.size():
-		var wall_pt := chute.points[i] + Vector3(0, 0, HW + TrackConst.WALL_THICKNESS)
-		if Vector2(wall_pt.x - center.x, wall_pt.z - center.z).length() < rim + 0.1:
+		var wall_pt := chute.points[i] + Vector3(0, 0, HW)
+		var rel_w := Vector2(wall_pt.x - center.x, wall_pt.z - center.z)
+		if rel_w.length() < rim:
 			split_s = chute.distances()[i]
+			gap_from = rel_w.angle()
 			break
 	if split_s > 0.3:
 		spec.add_channel(chute.slice(0.0, split_s), "track")
 	if split_s < lc - 0.1:
 		spec.add_channel(chute.slice(split_s, lc), "track", true, false)
-	# Gap in the rim wall where the chute comes in.
-	var gap_from := INF
-	var gap_to := -INF
-	for i in chute.size():
-		var q := chute.points[i]
-		var rel := Vector2(q.x - center.x, q.z - center.z)
-		if rel.length() < rim + 1.2:
-			var a := rel.angle()
-			gap_from = minf(gap_from, a)
-			gap_to = maxf(gap_to, a)
-	var margin := (HW + 0.2) / rim
+	var gap_to := Vector2(e.x - center.x, e.z - center.z).angle()
 	spec.parts.append({"type": "funnel", "center": center, "rim_radius": rim, "path_radius": rp,
-		"hole_radius": rh, "slope": k, "rim_y": e.y, "gap_from": gap_from - margin, "gap_to": gap_to + margin * 0.3,
+		"hole_radius": rh, "slope": k, "rim_y": e.y, "gap_from": gap_from, "gap_to": gap_to,
 		"color": "funnel"})
 	spec.add_channel(exit_chute, "track")
 	spec.add_box(exit_chute.xform_at(0.0, 0.3).translated_local(Vector3(-0.08, 0, 0)),
