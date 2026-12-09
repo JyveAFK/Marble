@@ -23,10 +23,10 @@ jobs:
         run: ./godot --headless --import
       - name: Scripts parse with no errors or warnings
         run: |
+          # Loading both scenes compiles every game script with the project's autoloads
+          # (--check-only on single scripts can't see autoloads, so it isn't used).
           ./godot --headless --path . res://race/race.tscn --quit 2>&1 | tee load.log || true
-          for f in $(git ls-files '*.gd'); do
-            ./godot --headless --check-only -s "res://$f" 2>&1 | tee -a load.log || true
-          done
+          ./godot --headless --path . res://ui/track_debug.tscn --quit 2>&1 | tee -a load.log || true
           if grep -E "SCRIPT ERROR|Parse Error|GDScript::reload|Compile Error" load.log; then
             echo "::error::GDScript errors or warnings (see above)"; exit 1
           fi
