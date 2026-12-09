@@ -33,7 +33,7 @@ const STUCK_PROGRESS := 0.3
 ## Top speed in the run-out after the finish line.
 const RUNOUT_SPEED := 1.2
 const MAX_RESETS_PER_PIECE := 2
-const FUNNEL_ORBIT := 0.9
+const FUNNEL_ORBIT := 0.85
 const FUNNEL_LOW_FRACTION := 0.55
 const FUNNEL_RING_PULL := 1.5
 
@@ -41,11 +41,25 @@ const FUNNEL_RING_PULL := 1.5
 ## SPEED scales the speed the marble is pushed up to and braked above; DRIFT is a gentle
 ## sideways push (+1 right, -1 left, 0 none), only on straight stretches where
 ## DRIFT_STRAIGHT_ONLY says so. Places are re-ranked every tick.
-const PLACE_SPEED := [0.97, 1.0, 1.0, 1.03, 1.0, 1.01, 1.02, 1.03]
+const PLACE_SPEED := [0.94, 1.0, 1.0, 1.06, 1.0, 1.02, 1.04, 1.06]
 const PLACE_DRIFT := [0, 1, -1, 0, 1, -1, 0, 1]
 const PLACE_DRIFT_STRAIGHT_ONLY := [false, true, false, false, true, false, false, false]
 ## Sideways push for a drifting marble, m/s^2.
-const DRIFT_ACCEL := 0.6
+const DRIFT_ACCEL := 1.4
+## Slipstream: a marble tucked in close behind another (within SLIPSTREAM_GAP metres along
+## the track and SLIPSTREAM_LATERAL sideways) runs this much faster, so it can pull out and
+## pass, like a racing driver.
+const SLIPSTREAM_BOOST := 1.04
+const SLIPSTREAM_GAP := 1.3
+const SLIPSTREAM_LATERAL := 0.5
+## After the laps, a marble still circling in the bowl isn't counted as stuck for this long
+## (it spirals in slowly on a shallow cone, so its progress along the centreline creeps).
+const FUNNEL_SPIRAL_GRACE := 20.0
+## Funnel: for the first circle_time seconds in the bowl (set per funnel by the seed) a
+## marble is held at orbit speed near the rim, so the pack laps round together and
+## bumps each other about before the spiral in to the hole.
+const FUNNEL_CIRCLE_ORBIT := 1.0
+const FUNNEL_CIRCLE_ACCEL := 3.0
 ## A stretch counts as straight when the track turns less than this (radians, about 4 deg) over STRAIGHT_SPAN
 ## samples either side of the marble.
 const STRAIGHT_MAX_TURN := 0.07
@@ -69,6 +83,8 @@ class Tracker:
 	var steer_route := -1
 	## Race place, 0 = leading (finished marbles rank ahead of everyone still racing).
 	var place := 0
+	## True while close behind another marble (see SLIPSTREAM_BOOST).
+	var slipstream := false
 	var steer_piece := -1
 	var finished := false
 	var tangent := Vector3.RIGHT
@@ -101,7 +117,7 @@ func _init(p_pieces: Array[TrackPiece], marbles: Array[Marble], p_seed: int) -> 
 		for part in spec.parts:
 			if part.type == "funnel":
 				_funnels[i] = {"center": part.center, "slope": part.slope, "path_radius": part.path_radius,
-					"rim_radius": part.rim_radius}
+					"rim_radius": part.rim_radius, "circle_time": float(part.get("circle_time", 0.0))}
 		for p in spec.all_paths():
 			for pt in p.points:
 				lowest_y = minf(lowest_y, pt.y)
@@ -140,7 +156,19 @@ func _rank() -> void:
 	var order := trackers.duplicate()
 	order.sort_custom(_ahead)
 	for i in order.size():
-		(order[i] as Tracker).place = i
+		var t := order[i] as Tracker
+		t.place = i
+		t.slipstream = false
+		if i == 0 or t.finished:
+			continue
+		for j in range(i - 1, -1, -1):
+			var ahead := order[j] as Tracker
+			if ahead.progress - t.progress > SLIPSTREAM_GAP:
+				break
+			var rel := ahead.marble.global_position - t.marble.global_position
+			if absf(rel.dot(t.right)) < SLIPSTREAM_LATERAL and rel.dot(t.tangent) > 0.2:
+				t.slipstream = true
+				break
 
 
 static func nominal_speed(kind: String) -> float:
@@ -149,9 +177,9 @@ static func nominal_speed(kind: String) -> float:
 	match kind:
 		"drop":
 			return TrackConst.SPEED_DROP
-		"peg_board", "diverter_board":
+		"peg_board", "diverter_board", "pinball", "staggered_gates":
 			return TrackConst.SPEED_BOARD
-		"funnel":
+		"funnel", "dish":
 			return TrackConst.SPEED_FUNNEL
 		"wavy_channel", "s_channel", "wavy_s":
 			return TrackConst.SPEED_WAVY
@@ -259,6 +287,9 @@ func _apply(t: Tracker) -> void:
 		m.apply_central_force((e * STEER_K - vh * STEER_DAMP).limit_length(STEER_MAX) * m.mass)
 		return
 	var hi := nominal_speed(piece.kind) * PACE * HIGH_FRACTION * _place_speed(t)
+	if _funnel_circling(t):
+		_circle(t)
+		return
 	if _funnels.has(t.piece):
 		var f: Dictionary = _funnels[t.piece]
 		var c: Vector3 = f.center
@@ -302,8 +333,55 @@ static func _ahead(a: Tracker, b: Tracker) -> bool:
 	return a.progress > b.progress
 
 
+## True while a marble is in its funnel's circling phase (still out near the rim).
+func _funnel_circling(t: Tracker) -> bool:
+	if not _funnels.has(t.piece):
+		return false
+	var f: Dictionary = _funnels[t.piece]
+	if time - float(t.piece_enter.get(t.piece, time)) > float(f.circle_time):
+		return false
+	var c: Vector3 = f.center
+	var p := t.marble.global_position
+	var r := Vector2(p.x - c.x, p.z - c.z).length()
+	# Knocked well in already, or still on the entry chute: normal rules.
+	return r > float(f.path_radius) * 0.55 and r < float(f.rim_radius) - 0.2 and p.y < c.y + 0.3
+
+
+## True while a marble is still moving round the bowl after its laps, within the grace time.
+func _funnel_spiralling(t: Tracker) -> bool:
+	if not _funnels.has(t.piece):
+		return false
+	var f: Dictionary = _funnels[t.piece]
+	var in_piece := time - float(t.piece_enter.get(t.piece, time))
+	if in_piece > float(f.circle_time) + FUNNEL_SPIRAL_GRACE:
+		return false
+	var v := t.marble.linear_velocity
+	return Vector2(v.x, v.z).length() > 0.6
+
+
+## Circling phase: hold the marble at orbit speed for its radius, so it laps the bowl
+## instead of spiralling in. Collisions with other marbles still knock it in and out.
+func _circle(t: Tracker) -> void:
+	var m := t.marble
+	var f: Dictionary = _funnels[t.piece]
+	var c: Vector3 = f.center
+	var rel := Vector3(m.global_position.x - c.x, 0.0, m.global_position.z - c.z)
+	var r := maxf(rel.length(), 0.3)
+	var orbit_dir := rel.normalized().cross(Vector3.UP)
+	var v_orb := sqrt(float(f.slope) * 9.8 * r) * FUNNEL_CIRCLE_ORBIT * _place_speed(t)
+	var v_o := m.linear_velocity.dot(orbit_dir)
+	var a := 0.0
+	if v_o < v_orb * 0.95:
+		a = FUNNEL_CIRCLE_ACCEL * clampf((v_orb - v_o) / v_orb + 0.2, 0.0, 1.0)
+	elif v_o > v_orb * 1.05:
+		a = -minf(BRAKE_ACCEL, (v_o - v_orb) * 3.0)
+	if a != 0.0:
+		m.apply_central_force(orbit_dir * a * m.mass)
+
+
 func _place_speed(t: Tracker) -> float:
-	return float(PLACE_SPEED[t.place]) if t.place < PLACE_SPEED.size() else 1.0
+	var k := float(PLACE_SPEED[t.place]) if t.place < PLACE_SPEED.size() else 1.0
+	return k * (SLIPSTREAM_BOOST if t.slipstream else 1.0)
 
 
 ## Sideways drift by race place. Never in the funnel or a T-piece (where marbles are
@@ -388,7 +466,11 @@ func _check(t: Tracker, delta: float) -> void:
 	if t.off_time > OFF_TRACK_GRACE:
 		reset_marble(t, "off track")
 		return
-	if t.progress > t.best_progress + STUCK_PROGRESS:
+	if _funnel_circling(t) or _funnel_spiralling(t):
+		# Lapping the bowl on purpose, or still orbiting in towards the hole: not stuck.
+		t.best_progress = maxf(t.best_progress, t.progress)
+		t.best_time = time
+	elif t.progress > t.best_progress + STUCK_PROGRESS:
 		t.best_progress = t.progress
 		t.best_time = time
 	elif time - t.best_time > STUCK_TIME:

@@ -3,17 +3,19 @@ extends RefCounted
 ## Builds obstacle pieces (and the start and finish gates) in local space: entry at the
 ## origin, heading +X, right = +Z, floor at y = 0. The generator then places them.
 
-const KINDS := ["peg_board", "diverter_board", "funnel", "wavy_channel", "s_channel", "wavy_s",
+const KINDS := ["peg_board", "diverter_board", "pinball", "chokepoint", "funnel", "dish",
+	"fork_post", "staggered_gates", "stairs", "wavy_channel", "s_channel", "wavy_s",
 	"toggle_alternating", "toggle_one_off", "crossover", "crossover_3way",
 	"crossover_4way", "crossover_5way", "crossover_6way"]
 ## How often each kind turns up relative to the others (1 when not listed). The seed still
 ## scales every kind, so some tracks have none of a kind and some have several.
-const KIND_BIAS := {"diverter_board": 1.8, "wavy_channel": 1.6, "s_channel": 0.55, "wavy_s": 0.55,
+const KIND_BIAS := {"peg_board": 1.4, "diverter_board": 1.8, "pinball": 0.9, "chokepoint": 0.5,
+	"dish": 0.6, "fork_post": 0.8, "staggered_gates": 0.7, "stairs": 0.7, "wavy_channel": 1.6, "s_channel": 0.55, "wavy_s": 0.55,
 	"crossover_4way": 0.5, "crossover_5way": 0.4, "crossover_6way": 0.35}
 ## Chance that a toggle or crossover gets low bumps along one of its routes.
 const ROUTE_BUMP_CHANCE := 0.5
 ## Chance that a track has none of a kind (TrackGenerator.ZERO_WEIGHT_CHANCE when not listed).
-const KIND_ZERO_CHANCE := {"diverter_board": 0.1, "wavy_channel": 0.1}
+const KIND_ZERO_CHANCE := {"diverter_board": 0.1, "wavy_channel": 0.1, "peg_board": 0.2, "chokepoint": 0.6}
 
 const HW := TrackConst.CHANNEL_HALF_WIDTH
 ## Distance from a board wall to the nearest peg centre: wide enough for a marble to roll
@@ -31,10 +33,22 @@ static func build(kind: String, rng: RandomNumberGenerator) -> PieceSpec:
 				spec = _board(kind, rng)
 			"funnel":
 				spec = _funnel(rng)
+			"dish":
+				spec = _funnel(rng, true)
+			"fork_post":
+				spec = _fork_post(rng)
+			"staggered_gates":
+				spec = _staggered_gates(rng)
+			"stairs":
+				spec = _stairs(rng)
 			"wavy_channel":
 				spec = _wavy(rng)
 			"s_channel", "wavy_s":
 				spec = _s_shape(kind, rng)
+			"pinball":
+				spec = _pinball(rng)
+			"chokepoint":
+				spec = _chokepoint(rng)
 			_:
 				push_error("Unknown obstacle %s" % kind)
 				return null
@@ -163,6 +177,227 @@ static func _board(kind: String, rng: RandomNumberGenerator) -> PieceSpec:
 	return spec
 
 
+# --- Pinball section ----------------------------------------------------------------------
+
+## A wide, steeper board with pinball-style kickers. Two variants:
+##   bumpers: round posts that kick a marble away from their centre;
+##   kickers: short angled bars (slingshots) that kick a marble across the board.
+## A kick never sends a marble back up the board: its backward part is dropped, so it
+## deflects sideways rather than bouncing back and forth (see PinballKicker).
+const PINBALL_WALL_GAP := 1.0
+
+
+static func _pinball(rng: RandomNumberGenerator) -> PieceSpec:
+	var base := TrackConst.base_grade()
+	var bh := rng.randf_range(2.4, 3.0)
+	var lb := rng.randf_range(10.0, 16.0)
+	var g_board := deg_to_rad(rng.randf_range(9.0, 12.0))
+	var style := "bumpers" if rng.randf() < 0.5 else "kickers"
+	var total := 12.0 + lb
+	var spec := PieceSpec.new()
+	spec.path = _straight(Vector3.ZERO, 0.0, total, piecewise([[4.5, base], [lb + 3.0, g_board], [4.5, base]], 3.0),
+		piecewise([[4.5, HW], [lb + 3.0, bh], [4.5, HW]], 3.0))
+	spec.add_channel(spec.path, "pinball")
+	var b0 := 6.0
+	var b1 := 6.0 + lb
+	var items := []
+	var yaws := []
+	var radius := rng.randf_range(0.32, 0.42)
+	var bar := Vector3(rng.randf_range(1.0, 1.4), 0.4, 0.14)
+	var s := b0 + 1.0
+	var row := 0
+	var side := -1.0 if rng.randf() < 0.5 else 1.0
+	while s < b1 - 1.0:
+		var lats := []
+		if style == "bumpers":
+			var room := bh - PINBALL_WALL_GAP - radius
+			if row % 2 == 0:
+				lats.append(rng.randf_range(-room * 0.4, room * 0.4))
+			else:
+				lats.append(-room * rng.randf_range(0.6, 1.0))
+				lats.append(room * rng.randf_range(0.6, 1.0))
+			for lat in lats:
+				items.append(spec.path.xform_at(s).translated_local(Vector3(0, 0, lat)))
+				yaws.append(0.0)
+			s += rng.randf_range(2.2, 3.0)
+		else:
+			# A slingshot near one wall, its far end leaning in toward the centre, so a
+			# marble that hits it is kicked across to the other side, where the next waits.
+			var lat: float = side * (bh - PINBALL_WALL_GAP - 0.2)
+			items.append(spec.path.xform_at(s).translated_local(Vector3(0, 0, lat)))
+			yaws.append(side * deg_to_rad(rng.randf_range(20.0, 32.0)))
+			side = -side
+			s += rng.randf_range(1.8, 2.5)
+		row += 1
+	spec.parts.append({"type": "pinball", "style": style, "items": items, "yaws": yaws,
+		"radius": radius, "height": 0.45, "bar": bar, "color": "bumper" if style == "bumpers" else "kicker"})
+	spec.finish_local(0.0)
+	spec.est_time = spec.length / TrackConst.SPEED_BOARD
+	spec.camera_hint = "overhead"
+	spec.params = {"style": style, "half_width": bh, "board_len": lb, "kickers": items.size()}
+	return spec
+
+
+# --- Chokepoint -----------------------------------------------------------------------------
+
+## The channel narrows to about one marble wide, so the pack has to file through in a line,
+## then widens again. A steeper floor through the neck keeps the queue moving.
+static func _chokepoint(rng: RandomNumberGenerator) -> PieceSpec:
+	var base := TrackConst.base_grade()
+	var neck := rng.randf_range(0.42, 0.47)
+	var taper := rng.randf_range(5.0, 7.0)
+	var ln := rng.randf_range(3.0, 5.0)
+	var g_neck := deg_to_rad(rng.randf_range(6.0, 8.0))
+	# Segment lengths: run-in to the middle of the taper, neck, then widening and run-out.
+	var lens := [2.0 + taper * 0.5, taper * 0.5 + ln + 1.5, 4.5]
+	var segs_hw := [[lens[0], HW], [lens[1], neck], [lens[2], HW]]
+	var segs_g := [[lens[0], base], [lens[1], g_neck], [lens[2], base]]
+	var total := 2.0 + taper + ln + 6.0
+	var spec := PieceSpec.new()
+	spec.path = _straight(Vector3.ZERO, 0.0, total, piecewise(segs_g, 3.0), piecewise(segs_hw, taper))
+	spec.add_channel(spec.path, "chokepoint")
+	spec.finish_local(0.0)
+	spec.est_time = spec.length / TrackConst.SPEED_CURVE + 2.0
+	spec.params = {"neck_half_width": neck, "neck_len": ln}
+	return spec
+
+
+# --- Centre-post fork --------------------------------------------------------------------------
+
+## The channel widens and a bouncy round post at the mouth splits it into two lanes with a
+## low divider. Marbles that hit the post square on bounce back a little while the rest
+## rush past either side. Steady grade along the divider, so it sits flat on the floor.
+static func _fork_post(rng: RandomNumberGenerator) -> PieceSpec:
+	var g := deg_to_rad(rng.randf_range(5.0, 6.5))
+	var bh := rng.randf_range(1.6, 1.9)
+	var ld := rng.randf_range(4.0, 7.0)
+	var radius := rng.randf_range(0.3, 0.38)
+	var total := 4.0 + 1.0 + ld + 4.0
+	var spec := PieceSpec.new()
+	var base := TrackConst.base_grade()
+	# Base grade at both connectors, steady grade g from before the post to past the divider.
+	var grade := piecewise([[2.5, base], [total - 5.0, g], [2.5, base]], 2.5)
+	spec.path = _straight(Vector3.ZERO, 0.0, total, grade, piecewise([[3.0, HW], [ld + 2.0, bh], [total - ld - 5.0, HW]], 2.5))
+	spec.add_channel(spec.path, "fork_post")
+	var s_post := 4.2
+	spec.parts.append({"type": "pinball", "style": "bumpers", "kick": false, "items": [spec.path.xform_at(s_post)],
+		"yaws": [0.0], "radius": radius, "height": 0.45, "bar": Vector3.ONE, "color": "bumper"})
+	var d0 := s_post + radius
+	var d1 := d0 + ld
+	spec.add_box(spec.path.xform_at((d0 + d1) * 0.5, 0.2), Vector3(ld, 0.4, 0.12), "fork_post", "divider")
+	spec.finish_local(0.0)
+	spec.est_time = spec.length / TrackConst.SPEED_CURVE + 0.5
+	spec.params = {"half_width": bh, "divider_len": ld, "post_radius": radius}
+	return spec
+
+
+# --- Staggered gates -----------------------------------------------------------------------------
+
+## Walls across a wide channel, each with one opening, the openings offset left and right.
+## Each wall is a V that leans forward to its opening, so marbles always slide toward the
+## gap and never sit pinned against a flat wall. After a gate (40% chance each) two angled
+## guide walls pinch the lane into a short one-marble chokepoint before the next gate.
+const GATE_GAP_HALF := 0.42
+
+
+static func _staggered_gates(rng: RandomNumberGenerator) -> PieceSpec:
+	var g := deg_to_rad(rng.randf_range(5.5, 7.0))
+	var bh := rng.randf_range(1.5, 1.8)
+	var gates := rng.randi_range(2, 3)
+	var spacing := rng.randf_range(3.5, 4.5)
+	var side := -1.0 if rng.randf() < 0.5 else 1.0
+	var slant := deg_to_rad(rng.randf_range(40.0, 50.0))
+	# Where each gate's opening is (lateral) and whether a chokepoint follows it.
+	var gaps := []
+	var chokes := []
+	for i in gates:
+		gaps.append(side * bh * rng.randf_range(0.3, 0.45))
+		chokes.append(rng.randf() < 0.4 and i < gates - 1)
+		side = -side
+	# The deepest a V can reach back from its opening, so gates and chokepoints never overlap.
+	var max_depth := (2.0 * bh) * tan(slant)
+	var first := 4.5 + max_depth
+	var at := [first]
+	for i in range(1, gates):
+		at.append(float(at[i - 1]) + max_depth + spacing * 0.3 + (3.0 if bool(chokes[i - 1]) else 0.0))
+	var total: float = float(at[gates - 1]) + 7.0
+	var segs := [[3.0, HW], [total - 8.5, bh], [5.5, HW]]
+	var hw_fn := piecewise(segs, 2.5)
+	var spec := PieceSpec.new()
+	var base := TrackConst.base_grade()
+	var grade := piecewise([[2.5, base], [total - 5.0, g], [2.5, base]], 2.5)
+	spec.path = _straight(Vector3.ZERO, 0.0, total, grade, hw_fn)
+	spec.add_channel(spec.path, "staggered_gates")
+	var neck_count := 0
+	for i in gates:
+		var sg: float = at[i]
+		var gap: float = gaps[i]
+		# Two slanted walls from each side wall forward to the edges of the opening.
+		for wall_side: float in [-1.0, 1.0]:
+			var edge := gap + wall_side * GATE_GAP_HALF
+			var span := absf(wall_side * bh - edge)
+			if span < 0.15:
+				continue
+			var depth := span * tan(slant)
+			var a := spec.path.xform_at(sg - depth).origin + spec.path.xform_at(sg - depth).basis.z * (wall_side * bh)
+			var b := spec.path.xform_at(sg).origin + spec.path.xform_at(sg).basis.z * edge
+			var f := spec.path.xform_at((sg - depth * 0.5))
+			var d := (b - a).normalized()
+			var u := f.basis.y
+			spec.add_box(Transform3D(Basis(d, u, d.cross(u)), (a + b) * 0.5 + u * 0.2), Vector3(a.distance_to(b), 0.4, 0.1),
+				"gate_wall", "gate_wall")
+		if bool(chokes[i]):
+			# Short chokepoint: two angled guide walls pinch the lane to one marble wide.
+			var sc := sg + 1.6
+			for wall_side: float in [-1.0, 1.0]:
+				var a := spec.path.xform_at(sc - 1.2).origin + spec.path.xform_at(sc - 1.2).basis.z * (wall_side * bh)
+				var b := spec.path.xform_at(sc).origin + spec.path.xform_at(sc).basis.z * (wall_side * 0.45)
+				var c := spec.path.xform_at(sc + 1.2).origin + spec.path.xform_at(sc + 1.2).basis.z * (wall_side * bh)
+				var u := spec.path.xform_at(sc).basis.y
+				for pair in [[a, b], [b, c]]:
+					var p0: Vector3 = pair[0]
+					var p1: Vector3 = pair[1]
+					var d := (p1 - p0).normalized()
+					spec.add_box(Transform3D(Basis(d, u, d.cross(u)), (p0 + p1) * 0.5 + u * 0.2),
+						Vector3(p0.distance_to(p1), 0.4, 0.1), "gate_wall", "gate_wall")
+			neck_count += 1
+	spec.finish_local(0.0)
+	spec.est_time = spec.length / TrackConst.SPEED_BOARD + 1.0
+	spec.camera_hint = "overhead"
+	spec.params = {"gates": gates, "chokepoints": neck_count, "half_width": bh}
+	return spec
+
+
+# --- Step-down stairs ----------------------------------------------------------------------------
+
+## A run of short treads and steep drops. Marbles hop off each lip and land in a different
+## order. Risers are 45 degrees (steeper would read as a funnel hole to TrackFlow).
+static func _stairs(rng: RandomNumberGenerator) -> PieceSpec:
+	var base := TrackConst.base_grade()
+	var steps := rng.randi_range(3, 6)
+	var tread := rng.randf_range(1.6, 2.4)
+	var riser := rng.randf_range(0.6, 0.9)
+	var bh := rng.randf_range(1.2, 1.5)
+	var g_tread := deg_to_rad(TrackConst.BASE_GRADE_DEG + 1.0)
+	var g_riser := deg_to_rad(45.0)
+	var gsegs := [[3.0, base]]
+	for i in steps:
+		gsegs.append([tread, g_tread])
+		gsegs.append([riser, g_riser])
+	gsegs.append([tread + 3.0, base])
+	var lstairs := float(steps) * (tread + riser) + tread
+	var total := 3.0 + lstairs + 3.0
+	var spec := PieceSpec.new()
+	spec.path = _straight(Vector3.ZERO, 0.0, total, piecewise(gsegs, 0.25),
+		piecewise([[2.0, HW], [lstairs + 1.5, bh], [total - lstairs - 3.5, HW]], 2.0))
+	spec.add_channel(spec.path, "stairs")
+	spec.finish_local(0.0)
+	spec.est_time = spec.length / TrackConst.SPEED_CURVE + 0.5
+	spec.camera_hint = "side"
+	spec.params = {"steps": steps, "drop_per_step": riser * sin(g_riser)}
+	return spec
+
+
 # --- Wavy channel ------------------------------------------------------------------------
 
 static func _wavy(rng: RandomNumberGenerator) -> PieceSpec:
@@ -229,13 +464,17 @@ static func _s_shape(kind: String, rng: RandomNumberGenerator) -> PieceSpec:
 
 # --- Funnel spiral -----------------------------------------------------------------------
 
-static func _funnel(rng: RandomNumberGenerator) -> PieceSpec:
+## dish: the wide, shallow version. A much bigger, flatter bowl where the pack laps round
+## together for longer before draining through the middle.
+static func _funnel(rng: RandomNumberGenerator, dish := false) -> PieceSpec:
 	var g := TrackConst.base_grade()
-	var rp := rng.randf_range(3.2, 4.2)
+	var rp := rng.randf_range(5.0, 6.0) if dish else rng.randf_range(3.2, 4.2)
 	# The rim sits exactly at the entry chute's outer wall, so the two walls meet with no gap.
 	var rim := rp + HW
 	# A shallow cone and a gentle spiral grade, so marbles circle for longer before the hole.
-	var k := rng.randf_range(0.28, 0.36)
+	var k := rng.randf_range(0.16, 0.22) if dish else rng.randf_range(0.28, 0.36)
+	# Seconds the pack laps the bowl near the rim before spiralling in (TrackFlow).
+	var circle_time := rng.randf_range(14.0, 20.0) if dish else rng.randf_range(9.0, 14.0)
 	var gf := deg_to_rad(rng.randf_range(TrackConst.BASE_GRADE_DEG - 0.4, TrackConst.BASE_GRADE_DEG + 0.6))
 	var tg := tan(gf)
 	var c := tg / sqrt(k * k - tg * tg)
@@ -299,7 +538,8 @@ static func _funnel(rng: RandomNumberGenerator) -> PieceSpec:
 	var gap_to := Vector2(e.x - center.x, e.z - center.z).angle()
 	spec.parts.append({"type": "funnel", "center": center, "rim_radius": rim, "path_radius": rp,
 		"hole_radius": rh, "slope": k, "rim_y": e.y, "gap_from": gap_from, "gap_to": gap_to,
-		"color": "funnel"})
+		"circle_time": circle_time,
+		"color": "dish" if dish else "funnel"})
 	spec.add_channel(exit_chute, "track")
 	spec.add_box(exit_chute.xform_at(0.0, 0.3).translated_local(Vector3(-0.08, 0, 0)),
 		Vector3(0.15, 0.6, 2.0 * HW + 0.3), "track", "back_wall")
@@ -307,9 +547,9 @@ static func _funnel(rng: RandomNumberGenerator) -> PieceSpec:
 	spec.bounds.append({"pos": center, "radius": rim + TrackConst.WALL_THICKNESS,
 		"ylo": y_hole - 0.3, "yhi": e.y + TrackConst.BODY_ABOVE, "progress": lc})
 	spec.finish_local(phi)
-	spec.est_time = spec.length / TrackConst.SPEED_FUNNEL + 4.0
+	spec.est_time = spec.length / TrackConst.SPEED_FUNNEL + 4.0 + circle_time
 	spec.camera_hint = "overhead"
-	spec.params = {"radius": rim, "turns": (psi - psi0) / TAU, "cone_slope": k, "exit_turn_deg": rad_to_deg(phi)}
+	spec.params = {"radius": rim, "turns": (psi - psi0) / TAU, "cone_slope": k, "exit_turn_deg": rad_to_deg(phi), "circle_time": circle_time}
 	return spec
 
 

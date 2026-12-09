@@ -70,7 +70,10 @@ for checking each export target runs rendering and physics.
    alternates 1 to 3 curve pieces (straight, drop, S-bend, banked turn,
    corkscrew, spiral) with one obstacle (peg board, diverter board, funnel
    spiral, wavy channel, S-shape, wavy S-shape, alternating toggle, one-off
-   toggle, and crossovers with 2 to 6 lanes). Turning curves have a 30% chance
+   toggle, crossovers with 2 to 6 lanes, a pinball section with round bumpers or
+   angled kickers, an occasional chokepoint that files the pack into a line, a
+   centre-post fork, staggered gates (V walls with offset openings, sometimes a
+   chokepoint after a gate), step-down stairs, and a wide shallow dish). Turning curves have a 30% chance
    of low ridges or bumps on the inner side, angled forward so they push
    corner-cutters toward the outside. Half of the toggles and crossovers have low
    bumps along one route, so that route is a little slower.
@@ -121,12 +124,18 @@ hidden forces every physics tick:
   route its switch handed it on arrival, so the pack splits up in turn with no
   gate in the way.
 - **Race-place rules.** To stop the order settling, each place gets its own tweak
-  (`TrackFlow.PLACE_*`), re-ranked every tick: 1st runs 3% slower; 2nd drifts
-  right on straights; 3rd drifts left; 4th runs 3% faster; 5th drifts right on
-  straights; 6th runs 1% faster and drifts left; 7th runs 2% faster; 8th drifts
-  right and runs 3% faster. Drifts are a gentle sideways push and are off in the
-  funnel and in a splitter's T-piece.
-- **Funnel.** Marbles are leaned inward on the bowl's flat outer ring and their
+  (`TrackFlow.PLACE_*`), re-ranked every tick: 1st runs 6% slower; 2nd drifts
+  right on straights; 3rd drifts left; 4th runs 6% faster; 5th drifts right on
+  straights; 6th runs 2% faster and drifts left; 7th runs 4% faster; 8th drifts
+  right and runs 6% faster. Drifts are a sideways push (1.4 m/s²) and are off in
+  the funnel and in a splitter's T-piece. A marble tucked in close behind another
+  gets a 4% slipstream boost.
+- **Pinball kicks.** Bumpers and kickers give a sideways shove on contact; the
+  part that would send a marble back up the board is dropped, so marbles are
+  deflected, never bounced back and forth.
+- **Funnel.** For the first 9-14 s in the bowl (per funnel) marbles are held at
+  orbit speed so the pack laps the rim together and knocks each other about;
+  then marbles are leaned inward on the bowl's flat outer ring and their
   orbit speed is braked more nearer the hole, so they spiral in and drop through;
   falling through the hole they're kept over the catch chute.
 - **Checkpoints.** A marble that leaves the track for 0.75 s, falls, or makes no

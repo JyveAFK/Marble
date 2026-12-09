@@ -30,6 +30,8 @@ static func build(spec: PieceSpec, index: int, alt_color := false) -> TrackPiece
 				_pegs(piece, body, part)
 			"ridges":
 				_ridges(piece, body, part)
+			"pinball":
+				_pinball(piece, part)
 			"marker":
 				var m := Marker3D.new()
 				m.name = part.name
@@ -196,6 +198,82 @@ static func _ridges(piece: Node3D, body: StaticBody3D, part: Dictionary) -> void
 	mmi.multimesh = mm
 	mmi.material_override = TrackMaterials.get_material(part.color)
 	piece.add_child(mmi)
+
+
+static var _bouncy: PhysicsMaterial
+
+
+## Pinball bumpers (round posts) or kickers (angled slingshot bars). Each sits on its own
+## bouncy body with a PinballKicker zone around it that gives a sideways kick.
+static func _pinball(piece: Node3D, part: Dictionary) -> void:
+	if _bouncy == null:
+		_bouncy = PhysicsMaterial.new()
+		_bouncy.bounce = 0.6
+		_bouncy.friction = 0.2
+	var body := StaticBody3D.new()
+	body.name = "Pinball"
+	body.physics_material_override = _bouncy
+	piece.add_child(body)
+	var bumpers: bool = part.style == "bumpers"
+	var r: float = part.radius
+	var h: float = part.height
+	var bar: Vector3 = part.bar
+	var mesh: Mesh
+	var shape: Shape3D
+	var zone: Shape3D
+	if bumpers:
+		var cm := CylinderMesh.new()
+		cm.top_radius = r
+		cm.bottom_radius = r
+		cm.height = h
+		cm.radial_segments = 20
+		mesh = cm
+		var cs := CylinderShape3D.new()
+		cs.radius = r
+		cs.height = h
+		shape = cs
+		var zs := CylinderShape3D.new()
+		zs.radius = r + 0.15
+		zs.height = h + 0.2
+		zone = zs
+	else:
+		var bm := BoxMesh.new()
+		bm.size = bar
+		mesh = bm
+		var bs := BoxShape3D.new()
+		bs.size = bar
+		shape = bs
+		var zb := BoxShape3D.new()
+		zb.size = bar + Vector3(0.1, 0.2, 0.3)
+		zone = zb
+	var mat := TrackMaterials.get_material(part.color)
+	for i in part.items.size():
+		var frame: Transform3D = part.items[i]
+		var yaw: float = part.yaws[i]
+		var xf := Transform3D(frame.basis * Basis(Vector3.UP, yaw), frame.origin + frame.basis.y.normalized() * (h * 0.5))
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		mi.transform = xf
+		mi.material_override = mat
+		piece.add_child(mi)
+		var col := CollisionShape3D.new()
+		col.shape = shape
+		col.transform = xf
+		col.set_meta("sfx", "diverter")
+		body.add_child(col)
+		if not bool(part.get("kick", true)):
+			continue
+		var kick := PinballKicker.new()
+		kick.name = "Kicker%d" % (i + 1)
+		kick.style = part.style
+		kick.transform = xf
+		kick.forward = frame.basis.x.normalized()
+		kick.up = frame.basis.y.normalized()
+		kick.bar_dir = xf.basis.x.normalized()
+		var zcol := CollisionShape3D.new()
+		zcol.shape = zone
+		kick.add_child(zcol)
+		piece.add_child(kick)
 
 
 static func _area(xf: Transform3D, size: Vector3) -> Area3D:
