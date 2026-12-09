@@ -1,0 +1,441 @@
+class_name ObstacleBuilder
+extends RefCounted
+## Builds obstacle pieces (and the start and finish gates) in local space: entry at the
+## origin, heading +X, right = +Z, floor at y = 0. The generator then places them.
+
+const KINDS := ["peg_board", "diverter_board", "funnel", "wavy_channel",
+	"toggle_alternating", "toggle_one_off", "crossover", "crossover_3way"]
+
+const HW := TrackConst.CHANNEL_HALF_WIDTH
+
+
+static func build(kind: String, rng: RandomNumberGenerator) -> PieceSpec:
+	var spec: PieceSpec
+	match kind:
+		"peg_board", "diverter_board":
+			spec = _board(kind, rng)
+		"funnel":
+			spec = _funnel(rng)
+		"wavy_channel":
+			spec = _wavy(rng)
+		"toggle_alternating", "toggle_one_off", "crossover", "crossover_3way":
+			spec = _multi_route(kind, rng)
+		_:
+			push_error("Unknown obstacle %s" % kind)
+			return null
+	spec.kind = kind
+	spec.family = "obstacle"
+	return spec
+
+
+## Callable that holds each segment's value, blending across boundaries over `blend` metres.
+## segs: [[length, value], ...]
+static func piecewise(segs: Array, blend: float) -> Callable:
+	var cuts := []
+	var vals := []
+	var acc := 0.0
+	for i in segs.size():
+		vals.append(float(segs[i][1]))
+		if i > 0:
+			cuts.append(acc)
+		acc += float(segs[i][0])
+	return func(s: float) -> float:
+		var v: float = vals[0]
+		for k in cuts.size():
+			v += (vals[k + 1] - vals[k]) * TrackConst.sstep((s - cuts[k]) / blend + 0.5)
+		return v
+
+
+static func _const(v: float) -> Callable:
+	return func(_s: float) -> float: return v
+
+
+static func _straight(start: Vector3, heading: float, length: float, grade: Callable, hw: Callable) -> TrackPath:
+	return CurveBuilder.integrate(start, heading, length, _const(0.0), grade, _const(0.0), hw)
+
+
+# --- Peg board and diverter board -------------------------------------------------------
+
+static func _board(kind: String, rng: RandomNumberGenerator) -> PieceSpec:
+	var base := TrackConst.base_grade()
+	var bh := rng.randf_range(2.1, 2.5)
+	var lb := rng.randf_range(8.0, 14.0)
+	var g_board := deg_to_rad(rng.randf_range(12.0, 18.0) if kind == "peg_board" else rng.randf_range(10.0, 14.0))
+	var segs_hw := [[4.5, HW], [lb + 3.0, bh], [4.5, HW]]
+	var segs_g := [[4.5, base], [lb + 3.0, g_board], [4.5, base]]
+	var total := 12.0 + lb
+	var spec := PieceSpec.new()
+	spec.path = _straight(Vector3.ZERO, 0.0, total, piecewise(segs_g, 3.0), piecewise(segs_hw, 3.0))
+	spec.add_channel(spec.path, kind)
+	var b0 := 6.0
+	var b1 := 6.0 + lb
+	if kind == "peg_board":
+		var dx := rng.randf_range(1.45, 1.8)
+		var dy := rng.randf_range(1.2, 1.5)
+		var items := []
+		var row := 0
+		var s := b0 + 0.6
+		while s < b1 - 0.6:
+			var f := spec.path.sample(s)
+			var lat := -bh + 0.55 + (dx * 0.5 if row % 2 == 1 else 0.0)
+			while lat <= bh - 0.55:
+				items.append([f.pos + f.right * lat, f.up])
+				lat += dx
+			row += 1
+			s += dy
+		spec.parts.append({"type": "pegs", "items": items, "radius": 0.09, "height": 0.5, "color": "peg"})
+		spec.params = {"half_width": bh, "board_len": lb, "pegs": items.size(), "spacing": dx}
+		spec.camera_hint = "side"
+	else:
+		var spacing := rng.randf_range(2.6, 3.4)
+		var alpha := deg_to_rad(rng.randf_range(25.0, 35.0))
+		var side := -1.0 if rng.randf() < 0.5 else 1.0
+		var ls := (2.0 * bh - 1.5) / cos(alpha)
+		var s := b0 + 0.8
+		var count := 0
+		while s + ls * sin(alpha) < b1 - 0.5:
+			var sc := s + ls * 0.5 * sin(alpha)
+			var f := spec.path.sample(sc)
+			var inward: Vector3 = -f.right * side
+			var d: Vector3 = (inward * cos(alpha) + f.tangent * sin(alpha)).normalized()
+			var u: Vector3 = f.up
+			var center: Vector3 = f.pos + f.right * side * bh + d * ls * 0.5 + u * 0.2
+			spec.add_box(Transform3D(Basis(d, u, d.cross(u)), center), Vector3(ls, 0.4, 0.1), "diverter", "diverter")
+			side = -side
+			s += spacing
+			count += 1
+		spec.params = {"half_width": bh, "board_len": lb, "diverters": count}
+		spec.camera_hint = "overhead"
+	spec.finish_local(0.0)
+	spec.est_time = spec.length / TrackConst.SPEED_BOARD
+	return spec
+
+
+# --- Wavy channel ------------------------------------------------------------------------
+
+static func _wavy(rng: RandomNumberGenerator) -> PieceSpec:
+	var base := TrackConst.base_grade()
+	var length := rng.randf_range(22.0, 36.0)
+	var waves := rng.randi_range(3, 5)
+	var dev := deg_to_rad(rng.randf_range(15.0, 30.0))
+	var k0 := dev * PI * waves / length
+	var bmax := deg_to_rad(rng.randf_range(15.0, 25.0))
+	var bumps := rng.randi_range(3, 6)
+	var amp := deg_to_rad(rng.randf_range(4.0, 10.0))
+	var spec := PieceSpec.new()
+	spec.path = CurveBuilder.integrate(Vector3.ZERO, 0.0, length,
+		func(s: float) -> float: return k0 * sin(TAU * waves * s / length),
+		func(s: float) -> float: return base + amp * 0.5 * (1.0 - cos(TAU * bumps * s / length)),
+		func(s: float) -> float: return bmax * sin(TAU * waves * s / length),
+		_const(HW))
+	spec.add_channel(spec.path, "wavy_channel")
+	spec.finish_local(TrackConst.heading_of(spec.path.tangents[spec.path.size() - 1]))
+	spec.est_time = spec.length / TrackConst.SPEED_WAVY
+	spec.params = {"waves": waves, "bumps": bumps, "deviation_deg": rad_to_deg(dev)}
+	return spec
+
+
+# --- Funnel spiral -----------------------------------------------------------------------
+
+static func _funnel(rng: RandomNumberGenerator) -> PieceSpec:
+	var g := TrackConst.base_grade()
+	var rp := rng.randf_range(3.0, 4.0)
+	var rim := rp + 0.8
+	var k := rng.randf_range(0.45, 0.6)
+	var gf := deg_to_rad(rng.randf_range(TrackConst.BASE_GRADE_DEG + 1.0, TrackConst.BASE_GRADE_DEG + 2.5))
+	var tg := tan(gf)
+	var c := tg / sqrt(k * k - tg * tg)
+	var rh := 0.6
+	var re := 0.85
+	var dd := 1.8
+	var lc := 4.5
+	var chute := _straight(Vector3.ZERO, 0.0, lc, _const(g), _const(HW))
+	var e := chute.last()
+	var psi0 := -atan(c)
+	var e_dir := Vector3(sin(psi0), 0.0, -cos(psi0))
+	var center := Vector3(e.x - e_dir.x * rp, e.y, e.z - e_dir.z * rp)
+
+	var poly := chute.copy()
+	var psi := psi0
+	var r := rp
+	while true:
+		psi += TrackConst.SAMPLE_STEP / (r * sqrt(1.0 + c * c))
+		r = rp * exp(-c * (psi - psi0))
+		if r <= re:
+			break
+		var p := center + Vector3(sin(psi), 0.0, -cos(psi)) * r
+		p.y = e.y - k * (rp - r)
+		poly.add(p, Vector3.FORWARD)
+	var y_end := e.y - k * (rp - re)
+	var h1 := Vector3(center.x, y_end - 0.45, center.z)
+	var h2 := Vector3(center.x, h1.y - dd, center.z)
+	poly.add(h1, Vector3.DOWN)
+	poly.add(h2, Vector3.DOWN)
+
+	var choices := [0.0, PI * 0.5, -PI * 0.5, PI]
+	var phi: float = choices[rng.randi_range(0, 3)] + rng.randf_range(-0.3, 0.3)
+	var out_len := 1.0 + rim + 2.5
+	var t_out := TrackConst.tangent(phi, g)
+	var s0 := h2 - t_out * 1.0
+	var exit_chute := _straight(s0, phi, out_len, _const(g), _const(HW))
+	var after := exit_chute.slice(1.0 - 1e-4, out_len + 1.0)
+	for i in range(1, after.size()):
+		poly.add(after.points[i], after.tangents[i])
+	var main := poly.resampled()
+	main.recompute_tangents(TrackConst.tangent(0.0, g), t_out)
+
+	var spec := PieceSpec.new()
+	spec.path = main
+	# Entry chute: drop the right wall where it reaches into the bowl.
+	var split_s := lc
+	for i in chute.size():
+		var wall_pt := chute.points[i] + Vector3(0, 0, HW + TrackConst.WALL_THICKNESS)
+		if Vector2(wall_pt.x - center.x, wall_pt.z - center.z).length() < rim + 0.1:
+			split_s = chute.distances()[i]
+			break
+	if split_s > 0.3:
+		spec.add_channel(chute.slice(0.0, split_s), "track")
+	if split_s < lc - 0.1:
+		spec.add_channel(chute.slice(split_s, lc), "track", true, false)
+	# Gap in the rim wall where the chute comes in.
+	var gap_from := INF
+	var gap_to := -INF
+	for i in chute.size():
+		var q := chute.points[i]
+		var rel := Vector2(q.x - center.x, q.z - center.z)
+		if rel.length() < rim + 1.2:
+			var a := rel.angle()
+			gap_from = minf(gap_from, a)
+			gap_to = maxf(gap_to, a)
+	var margin := (HW + 0.2) / rim
+	spec.parts.append({"type": "funnel", "center": center, "rim_radius": rim, "path_radius": rp,
+		"hole_radius": rh, "slope": k, "rim_y": e.y, "gap_from": gap_from - margin, "gap_to": gap_to + margin * 0.3,
+		"color": "funnel"})
+	spec.add_channel(exit_chute, "track")
+	spec.add_box(exit_chute.xform_at(0.0, 0.3).translated_local(Vector3(-0.08, 0, 0)),
+		Vector3(0.15, 0.6, 2.0 * HW + 0.3), "track", "back_wall")
+	var y_hole := e.y - k * (rp - rh)
+	spec.bounds.append({"pos": center, "radius": rim + TrackConst.WALL_THICKNESS,
+		"ylo": y_hole - 0.3, "yhi": e.y + TrackConst.BODY_ABOVE, "progress": lc})
+	spec.finish_local(phi)
+	spec.est_time = spec.length / TrackConst.SPEED_FUNNEL + 2.0
+	spec.camera_hint = "overhead"
+	spec.params = {"radius": rim, "turns": (psi - psi0) / TAU, "cone_slope": k, "exit_turn_deg": rad_to_deg(phi)}
+	return spec
+
+
+# --- Toggle switches and crossovers ------------------------------------------------------
+
+static func _multi_route(kind: String, rng: RandomNumberGenerator) -> PieceSpec:
+	var base := TrackConst.base_grade()
+	var n := 3 if kind == "crossover_3way" else 2
+	var hwr := TrackConst.ROUTE_HALF_WIDTH
+	var lanes: Array = []
+	for i in n:
+		lanes.append((float(i) - float(n - 1) * 0.5) * TrackConst.ROUTE_SPACING)
+	var big: float = lanes[n - 1] + hwr
+	var l_in := 2.5
+	var l_w := 3.0 if n == 2 else 3.5
+	var l_p := 1.0
+	var g_trough := deg_to_rad(TrackConst.BASE_GRADE_DEG + 2.5)
+	var hw_in := piecewise([[l_in + l_w * 0.5, HW], [l_w * 0.5 + l_p, big]], l_w)
+	var g_in := piecewise([[l_in + l_w * 0.5, base], [l_w * 0.5 + l_p, g_trough]], l_w)
+	var trough_len := l_in + l_w + l_p
+	var trough_in := _straight(Vector3.ZERO, 0.0, trough_len, g_in, hw_in)
+	var t_end := trough_in.last()
+
+	var hc := 1.4
+	var ls := 0.0
+	var lx := 0.0
+	var perm: Array = []
+	var ns: Array = []
+	var ne: Array = []
+	var bulge: Array = [0.0, 0.0, 0.0]
+	var mode := "none"
+	var initial := 0
+	var long_route := -1
+	match kind:
+		"crossover":
+			ls = 2.6
+			lx = 2.0 * ls + rng.randf_range(6.0, 9.0)
+			perm = [1, 0]; ns = [0, 1]; ne = [1, 0]
+		"crossover_3way":
+			ls = 3.4
+			lx = 2.0 * ls + rng.randf_range(7.0, 10.0)
+			perm = [2, 1, 0]; ns = [0, 1, 2]; ne = [2, 1, 0]
+			mode = "sweep"
+		"toggle_alternating":
+			lx = rng.randf_range(8.0, 12.0)
+			perm = [0, 1]; ns = [0, 0]; ne = [0, 0]
+			var b := rng.randf_range(0.0, 1.2)
+			bulge = [b, b, 0.0]
+			mode = "alternate"
+			initial = rng.randi_range(0, 1)
+		"toggle_one_off":
+			lx = rng.randf_range(8.0, 12.0)
+			perm = [0, 1]; ns = [0, 0]; ne = [0, 0]
+			long_route = rng.randi_range(0, 1)
+			bulge[long_route] = rng.randf_range(1.4, 2.4)
+			mode = "one_off"
+			initial = long_route
+	var lm := lx - 2.0 * ls
+
+	# Horizontal shape of each route, then its height profile.
+	var xs_step := 0.05
+	var steps := ceili(lx / xs_step)
+	var shapes := []
+	var lengths := []
+	for i in n:
+		var z0: float = lanes[i]
+		var z1: float = lanes[perm[i]]
+		var side := signf(z0)
+		var pts := PackedVector2Array()
+		var arc := PackedFloat32Array()
+		var acc := 0.0
+		for j in steps + 1:
+			var x := lx * float(j) / float(steps)
+			var z := z0
+			if z1 != z0:
+				z += (z1 - z0) * TrackConst.sstep((x - ls) / lm)
+			z += side * float(bulge[i]) * pow(sin(PI * x / lx), 2.0)
+			var p2 := Vector2(x, z)
+			if j > 0:
+				acc += p2.distance_to(pts[j - 1])
+			pts.append(p2)
+			arc.append(acc)
+		shapes.append([pts, arc])
+		lengths.append(acc)
+	var lmax: float = lengths.max()
+	var d_lin := lmax * tan(base + deg_to_rad(0.8))
+	var k_steps: int = ns[0] + ne[0]
+	var total_drop := d_lin + hc * k_steps
+	var route_sections := []
+	for i in n:
+		var pts: PackedVector2Array = shapes[i][0]
+		var arc: PackedFloat32Array = shapes[i][1]
+		var rp := TrackPath.new()
+		for j in pts.size():
+			var x := pts[j].x
+			var y := t_end.y - d_lin * arc[j] / float(lengths[i])
+			if ls > 0.0:
+				y -= hc * (float(ns[i]) * TrackConst.sstep(x / ls) + float(ne[i]) * TrackConst.sstep((x - (lx - ls)) / ls))
+			rp.add(Vector3(t_end.x + x, y, pts[j].y), Vector3.FORWARD, 0.0, hwr)
+		rp = rp.resampled()
+		rp.recompute_tangents()
+		route_sections.append(rp)
+
+	var m_start := Vector3(t_end.x + lx, t_end.y - total_drop, 0.0)
+	var hw_out := piecewise([[l_p + l_w * 0.5, big], [l_w * 0.5 + l_in, HW]], l_w)
+	var g_out := piecewise([[l_p + l_w * 0.5, g_trough], [l_w * 0.5 + l_in, base]], l_w)
+	var trough_out := _straight(m_start, 0.0, trough_len, g_out, hw_out)
+
+	# Full entry-to-exit centerline for each route, for progress and validation.
+	var full_routes := []
+	for i in n:
+		var full := TrackPath.new()
+		var d_in := trough_in.distances()
+		for j in trough_in.size():
+			var p := trough_in.points[j]
+			p.z = float(lanes[i]) * TrackConst.sstep((d_in[j] - l_in) / l_w)
+			full.add(p, Vector3.FORWARD)
+		full.append_path(route_sections[i])
+		var d_out := trough_out.distances()
+		for j in trough_out.size():
+			var p := trough_out.points[j]
+			p.z = float(lanes[perm[i]]) * (1.0 - TrackConst.sstep((d_out[j] - l_p) / l_w))
+			full.add(p, Vector3.FORWARD)
+		full = full.resampled()
+		full.recompute_tangents(TrackConst.tangent(0.0, base), TrackConst.tangent(0.0, base))
+		full_routes.append(full)
+	return _finish_multi(kind, full_routes, trough_in, trough_out, route_sections, mode, initial, long_route, lx, n)
+
+
+static func _finish_multi(kind: String, full_routes: Array, trough_in: TrackPath, trough_out: TrackPath, sections: Array,
+		mode: String, initial: int, long_route: int, lx: float, n: int) -> PieceSpec:
+	var spec := PieceSpec.new()
+	spec.routes = full_routes
+	spec.path = spec.routes[0]
+	spec.add_channel(trough_in, "track", true, true, "trough")
+	for i in sections.size():
+		spec.add_channel(sections[i], "route%d" % i, true, true, "route")
+	spec.add_channel(trough_out, "track", true, true, "trough")
+	if mode != "none":
+		var gates := []
+		var triggers := []
+		for sec in sections:
+			gates.append(sec.xform_at(0.5, 0.28))
+			triggers.append(sec.xform_at(1.8, 0.4))
+		spec.parts.append({"type": "switch", "mode": mode, "initial": initial, "gates": gates,
+			"gate_size": Vector3(0.12, 0.56, TrackConst.ROUTE_HALF_WIDTH * 2.0),
+			"triggers": triggers, "trigger_size": Vector3(0.5, 0.8, TrackConst.ROUTE_HALF_WIDTH * 2.0)})
+	spec.finish_local(0.0)
+	var total := 0.0
+	for r in spec.routes:
+		total += r.length()
+	spec.est_time = total / float(spec.routes.size()) / TrackConst.SPEED_ROUTES
+	spec.camera_hint = "high" if kind.begins_with("crossover") else "side"
+	spec.params = {"routes": n, "switch": mode, "route_len": lx}
+	if long_route >= 0:
+		spec.params["long_route"] = long_route
+	return spec
+
+
+# --- Start and finish --------------------------------------------------------------------
+
+static func start_gate() -> PieceSpec:
+	var base := TrackConst.base_grade()
+	var lanes_hw := 2.4
+	var g_ramp := deg_to_rad(10.0)
+	var spec := PieceSpec.new()
+	spec.kind = "start_gate"
+	spec.family = "gate"
+	var length := 11.0
+	spec.path = _straight(Vector3.ZERO, 0.0, length,
+		piecewise([[6.5, g_ramp], [4.5, base]], 5.0), piecewise([[6.5, lanes_hw], [4.5, HW]], 5.0))
+	spec.add_channel(spec.path, "start")
+	spec.add_box(spec.path.xform_at(0.0, 0.35).translated_local(Vector3(-0.08, 0, 0)),
+		Vector3(0.15, 0.7, lanes_hw * 2.0 + 0.3), "start", "back_wall")
+	for k in range(1, 8):
+		var lat := -lanes_hw + 0.6 * k
+		var xf := spec.path.xform_at(1.9, 0.2)
+		xf.origin += xf.basis.z * lat
+		spec.add_box(xf, Vector3(3.2, 0.4, 0.05), "start", "lane_divider")
+	spec.add_box(spec.path.xform_at(3.7, 0.25), Vector3(0.1, 0.5, lanes_hw * 2.0), "gate", "release_gate")
+	for k in 8:
+		var xf := spec.path.xform_at(1.9, TrackConst.MARBLE_RADIUS + 0.02)
+		xf.origin += xf.basis.z * (-lanes_hw + 0.3 + 0.6 * k)
+		spec.parts.append({"type": "marker", "xform": xf, "name": "Spawn%d" % (k + 1)})
+	spec.finish_local(0.0)
+	spec.est_time = spec.length / 3.0
+	spec.camera_hint = "start"
+	return spec
+
+
+static func finish_gate() -> PieceSpec:
+	var base := TrackConst.base_grade()
+	var spec := PieceSpec.new()
+	spec.kind = "finish_gate"
+	spec.family = "gate"
+	var length := 12.0
+	var line_s := 8.0
+	spec.path = _straight(Vector3.ZERO, 0.0, length, _const(base), _const(HW))
+	spec.add_channel(spec.path, "finish")
+	var line := spec.path.xform_at(line_s, 0.6)
+	spec.parts.append({"type": "area", "xform": line, "size": Vector3(0.3, 1.2, HW * 2.0), "role": "finish_line"})
+	for side in [-1.0, 1.0]:
+		var post := spec.path.xform_at(line_s, 1.0)
+		post.origin += post.basis.z * side * (TrackConst.OUTER_HALF_WIDTH + 0.15)
+		spec.add_box(post, Vector3(0.2, 2.0, 0.2), "finish", "arch")
+	spec.add_box(spec.path.xform_at(line_s, 2.05), Vector3(0.25, 0.2, TrackConst.OUTER_HALF_WIDTH * 2.0 + 0.5), "finish_bar", "arch")
+	# Collection tray after the end of the channel.
+	var end := spec.path.xform_at(length, 0.0)
+	var tray := Transform3D(Basis.IDENTITY, end.origin + Vector3(2.6, -0.5, 0.0))
+	spec.add_box(tray, Vector3(5.0, 0.2, 5.0), "finish", "tray")
+	for w in [[Vector3(2.5, 0.35, 0), Vector3(0.15, 0.9, 5.0)], [Vector3(0, 0.35, 2.5), Vector3(5.0, 0.9, 0.15)],
+			[Vector3(0, 0.35, -2.5), Vector3(5.0, 0.9, 0.15)]]:
+		spec.add_box(tray.translated_local(w[0]), w[1], "finish", "tray")
+	spec.bounds.append({"pos": tray.origin, "radius": 3.6, "ylo": tray.origin.y - 0.4, "yhi": tray.origin.y + 1.0, "progress": length})
+	spec.finish_local(0.0)
+	spec.est_time = line_s / TrackConst.SPEED_CURVE
+	spec.params = {"finish_line_s": line_s}
+	return spec

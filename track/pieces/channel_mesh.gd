@@ -1,0 +1,173 @@
+class_name ChannelMesh
+extends RefCounted
+## Sweeps the U-shaped channel cross-section along a TrackPath into a render mesh and a
+## coarser set of collision faces.
+
+const ARC_SEGMENTS := 5
+const COLLISION_ARC_SEGMENTS := 2
+
+
+## Closed cross-section loop in (right, up) coordinates: inner surface from the left wall
+## top, across the floor, up to the right wall top, then the outside back round.
+static func profile(hw: float, left_wall: bool, right_wall: bool, arc_segments: int) -> PackedVector2Array:
+	var h := TrackConst.WALL_HEIGHT
+	var t := TrackConst.WALL_THICKNESS
+	var ft := TrackConst.FLOOR_THICKNESS
+	var rc := minf(TrackConst.CORNER_RADIUS, hw * 0.5)
+	var pts := PackedVector2Array()
+	if left_wall:
+		pts.append(Vector2(-hw, h))
+		for i in arc_segments + 1:
+			var a := PI + (PI * 0.5) * float(i) / float(arc_segments)
+			pts.append(Vector2(-hw + rc + cos(a) * rc, rc + sin(a) * rc))
+	else:
+		pts.append(Vector2(-hw, 0.0))
+	if right_wall:
+		for i in arc_segments + 1:
+			var a := PI * 1.5 + (PI * 0.5) * float(i) / float(arc_segments)
+			pts.append(Vector2(hw - rc + cos(a) * rc, rc + sin(a) * rc))
+		pts.append(Vector2(hw, h))
+		pts.append(Vector2(hw + t, h))
+		pts.append(Vector2(hw + t, -ft))
+	else:
+		pts.append(Vector2(hw, 0.0))
+		pts.append(Vector2(hw, -ft))
+	if left_wall:
+		pts.append(Vector2(-hw - t, -ft))
+		pts.append(Vector2(-hw - t, h))
+	else:
+		pts.append(Vector2(-hw, -ft))
+	return pts
+
+
+## Returns {"mesh": ArrayMesh, "faces": PackedVector3Array}.
+static func build(path: TrackPath, left_wall := true, right_wall := true, ring_step := 0.5) -> Dictionary:
+	var stride := maxi(1, roundi(ring_step / TrackConst.SAMPLE_STEP))
+	var rings: Array[int] = []
+	var i := 0
+	while i < path.size() - 1:
+		rings.append(i)
+		i += stride
+	rings.append(path.size() - 1)
+
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var indices := PackedInt32Array()
+	var faces := PackedVector3Array()
+	var prev_ring := PackedVector3Array()
+	var prev_col := PackedVector3Array()
+	for r in rings.size():
+		var idx := rings[r]
+		var pos := path.points[idx]
+		var right := path.right_at(idx)
+		var up := path.up_at(idx)
+		var hw := path.half_widths[idx]
+		var prof := profile(hw, left_wall, right_wall, ARC_SEGMENTS)
+		var m := prof.size()
+		# Render mesh: each profile edge gets its own pair of vertices for crisp edges.
+		var ring := PackedVector3Array()
+		for j in m:
+			var p2 := prof[j]
+			ring.append(pos + right * p2.x + up * p2.y)
+		if r > 0:
+			for j in m:
+				var j2 := (j + 1) % m
+				var e := prof[j2] - prof[j]
+				var n2 := Vector2(-e.y, e.x).normalized()
+				var n0 := (path.right_at(rings[r - 1]) * n2.x + path.up_at(rings[r - 1]) * n2.y).normalized()
+				var n1 := (right * n2.x + up * n2.y).normalized()
+				var base := verts.size()
+				verts.append_array([prev_ring[j], prev_ring[j2], ring[j], ring[j2]])
+				normals.append_array([n0, n0, n1, n1])
+				indices.append_array([base, base + 2, base + 1, base + 1, base + 2, base + 3])
+		prev_ring = ring
+		# Collision: coarser profile, rings every other step.
+		var cprof := profile(hw, left_wall, right_wall, COLLISION_ARC_SEGMENTS)
+		var cring := PackedVector3Array()
+		for p2 in cprof:
+			cring.append(pos + right * p2.x + up * p2.y)
+		if r > 0:
+			var cm := cprof.size()
+			for j in cm:
+				var j2 := (j + 1) % cm
+				faces.append_array([prev_col[j], cring[j], prev_col[j2], prev_col[j2], cring[j], cring[j2]])
+		prev_col = cring
+
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return {"mesh": mesh, "faces": faces}
+
+
+## Funnel bowl: flat outer ring, cone down to the hole, rim wall with a gap for the chute.
+static func funnel(part: Dictionary) -> Dictionary:
+	var c: Vector3 = part.center
+	var rim: float = part.rim_radius
+	var rp: float = part.path_radius
+	var rh: float = part.hole_radius
+	var k: float = part.slope
+	var y0: float = part.rim_y
+	var ft := TrackConst.FLOOR_THICKNESS
+	var segs := 64
+	var radii := PackedFloat32Array()
+	var steps := 10
+	for i in steps + 1:
+		radii.append(lerpf(rh, rp, float(i) / float(steps)))
+	radii.append(rim)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var faces := PackedVector3Array()
+	var floor_y := func(r: float) -> float: return y0 - k * maxf(rp - r, 0.0)
+	for s in segs:
+		var a0 := TAU * float(s) / float(segs)
+		var a1 := TAU * float(s + 1) / float(segs)
+		var d0 := Vector3(cos(a0), 0, sin(a0))
+		var d1 := Vector3(cos(a1), 0, sin(a1))
+		for i in radii.size() - 1:
+			var ra := radii[i]
+			var rb := radii[i + 1]
+			var ya: float = floor_y.call(ra)
+			var yb: float = floor_y.call(rb)
+			var q := [c + d0 * ra + Vector3.UP * (ya - c.y), c + d1 * ra + Vector3.UP * (ya - c.y),
+				c + d0 * rb + Vector3.UP * (yb - c.y), c + d1 * rb + Vector3.UP * (yb - c.y)]
+			var slope_n := Vector3(-k if rb <= rp else 0.0, 1.0, 0.0).normalized()
+			var n0 := (d0 * slope_n.x + Vector3.UP * slope_n.y).normalized()
+			var n1 := (d1 * slope_n.x + Vector3.UP * slope_n.y).normalized()
+			_quad(st, q[0], q[1], q[2], q[3], n0, n1, n0, n1)
+			var down := Vector3.DOWN * ft
+			_quad(st, q[0] + down, q[2] + down, q[1] + down, q[3] + down, -n0, -n0, -n1, -n1)
+			faces.append_array([q[0], q[2], q[1], q[1], q[2], q[3]])
+			faces.append_array([q[0] + down, q[1] + down, q[2] + down, q[1] + down, q[3] + down, q[2] + down])
+		# Rim wall, except across the gap where the entry chute comes in.
+		var am := wrapf((a0 + a1) * 0.5, -PI, PI)
+		if am >= part.gap_from and am <= part.gap_to:
+			continue
+		var h := TrackConst.WALL_HEIGHT
+		for off in [0.0, TrackConst.WALL_THICKNESS]:
+			var r: float = rim + off
+			var lo := y0 - ft
+			var p00 := Vector3(c.x + d0.x * r, lo, c.z + d0.z * r)
+			var p01 := Vector3(c.x + d1.x * r, lo, c.z + d1.z * r)
+			var p10 := Vector3(c.x + d0.x * r, y0 + h, c.z + d0.z * r)
+			var p11 := Vector3(c.x + d1.x * r, y0 + h, c.z + d1.z * r)
+			var nn := -d0 if off == 0.0 else d0
+			_quad(st, p00, p01, p10, p11, nn, nn, nn, nn)
+			faces.append_array([p00, p10, p01, p01, p10, p11])
+		var t0 := Vector3(c.x + d0.x * rim, y0 + h, c.z + d0.z * rim)
+		var t1 := Vector3(c.x + d1.x * rim, y0 + h, c.z + d1.z * rim)
+		var t2 := t0 + d0 * TrackConst.WALL_THICKNESS
+		var t3 := t1 + d1 * TrackConst.WALL_THICKNESS
+		_quad(st, t0, t1, t2, t3, Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP)
+	st.index()
+	return {"mesh": st.commit(), "faces": faces}
+
+
+static func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3,
+		na: Vector3, nb: Vector3, nc: Vector3, nd: Vector3) -> void:
+	for v in [[a, na], [c, nc], [b, nb], [b, nb], [c, nc], [d, nd]]:
+		st.set_normal(v[1])
+		st.add_vertex(v[0])
