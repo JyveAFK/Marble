@@ -235,6 +235,36 @@ func _init() -> void:
 		and int(ts.material_for("peg", 0, 1).get_shader_parameter("pattern")) == 0
 		and int(tm.get_shader_parameter("pattern")) == 2, "track style: plastic default, patterns skip items")
 
+	# Marble stats are off by default: every marble counts as 3 in every stat.
+	var plain := Marble.new()
+	plain.index = 7
+	check(not Marble.use_stats and plain.stat(0) == 3 and is_equal_approx(plain.speed_factor(), 1.0),
+		"marble stats are off by default (all marbles the same)")
+	Marble.use_stats = true
+	check(plain.stat(0) == int(Marble.STATS[7][0]), "marble stats apply when switched on")
+	Marble.use_stats = false
+	plain.free()
+
+	# M5 betting: payouts, the top-up when broke, and a season's champion.
+	Betting._loaded = true
+	Betting.save_enabled = false
+	Betting.coins = 100
+	var win_bet := Betting.place(2, 2, false)
+	check(Betting.coins == 75 and Betting.payout(win_bet, 1) == 25 * Betting.WIN_PAYOUT and Betting.payout(win_bet, 2) == 0,
+		"win bets pay x%d only for 1st" % Betting.WIN_PAYOUT)
+	var top_bet := {"marble": 2, "stake": 10, "top3": true}
+	check(Betting.payout(top_bet, 3) == 10 * Betting.TOP3_PAYOUT and Betting.payout(top_bet, 4) == 0, "top-3 bets pay for 1st to 3rd")
+	var all_in := Betting.place(0, Betting.STAKES.size() - 1, false)
+	var settled := Betting.settle(all_in, 5)
+	check(Betting.coins == Betting.REFILL and int(settled.refill) > 0, "a broke wallet is topped up to %d" % Betting.REFILL)
+	Betting.season_race = 0
+	Betting.season_points = [0, 0, 0, 0, 0, 0, 0, 0]
+	var season_end := {}
+	for _r in 10:
+		season_end = Betting.add_race({4: 10, 1: 8}, 4, 10)
+	check(not season_end.is_empty() and int(season_end.champion) == 4 and int(season_end.bonus) == Betting.SEASON_BONUS
+		and Betting.season_race == 0, "a season ends after its races with the top-points marble as champion")
+
 	# Race-place rules cover all eight places.
 	var stats_ok := Marble.STATS.size() == 8
 	for row: Array in Marble.STATS:

@@ -254,8 +254,15 @@ var finish := "glossy"
 var number := 0
 
 
-## Stat k (0 speed, 1 acceleration, 2 weight, 3 bounce) of this marble, 1-5.
+## When false (the default, set from Race.use_marble_stats) every marble rolls exactly
+## the same: every stat counts as 3.
+static var use_stats := false
+
+
+## Stat k (0 speed, 1 acceleration, 2 weight, 3 bounce) of this marble, 1-5 (3 when stats are off).
 func stat(k: int) -> int:
+	if not use_stats:
+		return 3
 	return int(STATS[index][k]) if index < STATS.size() else 3
 
 

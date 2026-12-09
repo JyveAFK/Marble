@@ -15,6 +15,30 @@ const END_STATS := [
 ## Shown while the track is being built.
 const LOADING_IMAGE := "res://LuvDGodot.png"
 
+## Live standings panel looks, each on its own so they can be compared (all off = the
+## original plain list). They apply at once, also from the remote inspector.
+@export_group("Standings panel")
+## Round colour dots instead of squares.
+@export var standings_dots := false
+## Your marble's row gets an accent bar and colour (instead of "> name *"); the watched
+## marble's row is lightly highlighted.
+@export var standings_player_bar := false
+## Gaps right-aligned in a monospace font.
+@export var standings_mono_gap := false
+## Gaps as time behind the leader ("+1.2s") instead of distance ("-12m").
+@export var standings_gap_seconds := false
+## Rows slide to their new place when the order changes.
+@export var standings_animate := false
+## A rounded translucent card behind the list.
+@export var standings_card := false
+## Gold, silver and bronze tint for the top three.
+@export var standings_medals := false
+@export_group("")
+
+const ROW_H := 26.0
+const STANDINGS_W := 244.0
+const MEDALS := [Color("ffd23f"), Color("d5dde6"), Color("e0955a")]
+
 var race: Race
 var _setup: Control
 var _picker: MarblePicker
@@ -26,8 +50,21 @@ var _options: OptionsMenu
 var _seed_edit: LineEdit
 var _length_opt: OptionButton
 var _picked := 0
-var _standings: VBoxContainer
+var _standings: Control
 var _standings_panel: PanelContainer
+## Standings rows by marble index: {"root", "bar", "place", "dot", "name", "gap", "tween"}.
+var _rows := {}
+## Leader progress over time (x = race time, y = metres), for time gaps.
+var _leader_trail: Array[Vector2] = []
+var _mono: SystemFont
+var _bet_info: Label
+var _stats_row: HBoxContainer
+var _bet_cells: Array[Control] = []
+var _bet_marble: OptionButton
+var _bet_stake: OptionButton
+var _bet_kind: OptionButton
+var _coins_label: Label
+var _bet_label: Label
 var _clock: Label
 var _toast: Label
 var _toast_time := 0.0
@@ -173,6 +210,23 @@ func _make_setup() -> void:
 	_time_opt.custom_minimum_size = Vector2(0, 44)
 	_time_opt.add_theme_font_size_override("font_size", 20)
 	grid.add_child(_time_opt)
+	# M5 betting (only when the Race node's betting_enabled is on).
+	var bet_l := UiStyle.label("Bet", 20, UiStyle.INK_DIM)
+	grid.add_child(bet_l)
+	var bet_row := HBoxContainer.new()
+	bet_row.add_theme_constant_override("separation", 8)
+	grid.add_child(bet_row)
+	_bet_cells = [bet_l, bet_row]
+	_bet_stake = _small_option(Betting.STAKE_NAMES)
+	bet_row.add_child(_bet_stake)
+	bet_row.add_child(UiStyle.label("on", 18, UiStyle.INK_DIM))
+	_bet_marble = _small_option(Marble.NAMES)
+	bet_row.add_child(_bet_marble)
+	_bet_kind = _small_option(["to win (x%d)" % Betting.WIN_PAYOUT, "top 3 (x%d)" % Betting.TOP3_PAYOUT])
+	bet_row.add_child(_bet_kind)
+	_coins_label = UiStyle.label("", 18, UiStyle.ACCENT)
+	_coins_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bet_row.add_child(_coins_label)
 
 	var pl := UiStyle.label("Pick your marble", 22)
 	pl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -187,6 +241,7 @@ func _make_setup() -> void:
 	page.add_child(_picked_label)
 	# The picked marble's stats (M6): a row of five pips per stat.
 	var stats_row := HBoxContainer.new()
+	_stats_row = stats_row
 	stats_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	stats_row.add_theme_constant_override("separation", 26)
 	page.add_child(stats_row)
@@ -225,6 +280,15 @@ func _make_setup() -> void:
 	add_child(_options)
 
 
+static func _small_option(items: Array) -> OptionButton:
+	var o := OptionButton.new()
+	o.custom_minimum_size = Vector2(0, 40)
+	o.add_theme_font_size_override("font_size", 18)
+	for it: String in items:
+		o.add_item(it)
+	return o
+
+
 func _random_seed() -> void:
 	_seed_edit.text = str(randi() % 1000000)
 
@@ -255,6 +319,8 @@ func _pick(i: int) -> void:
 			sb.bg_color = c.lightened(0.2) if j < value else Color(UiStyle.INK, 0.12)
 			pips[j].add_theme_stylebox_override("panel", sb)
 	GameSettings.set_option("marble", i)
+	# Bets default to your own marble.
+	_bet_marble.select(i)
 
 
 func show_setup() -> void:
@@ -263,6 +329,15 @@ func show_setup() -> void:
 	_seed_edit.text = str(c.track_seed)
 	_length_opt.select(maxi(0, LENGTHS.find(c.length_minutes)))
 	_pick(c.player_marble)
+	_stats_row.visible = race.use_marble_stats
+	for cell in _bet_cells:
+		cell.visible = race.betting_enabled
+	_bet_kind.visible = race.top3_bets_enabled
+	if race.betting_enabled:
+		_bet_marble.select(race.bet_marble)
+		_bet_stake.select(race.bet_choice)
+		_bet_kind.select(1 if race.bet_top3 else 0)
+		_coins_label.text = "Coins %d" % Betting.coins
 	_setup.visible = true
 
 
@@ -271,6 +346,9 @@ func _on_start() -> void:
 	c.track_seed = RaceConfig.seed_from_text(_seed_edit.text if _seed_edit.text != "" else "1")
 	c.length_minutes = LENGTHS[_length_opt.selected]
 	c.player_marble = _picked
+	race.bet_marble = _bet_marble.selected
+	race.bet_choice = _bet_stake.selected
+	race.bet_top3 = _bet_kind.selected == 1
 	race.start_race()
 
 
@@ -290,8 +368,18 @@ func _make_race_ui() -> void:
 	_standings_panel = PanelContainer.new()
 	_standings_panel.position = Vector2(10, 10)
 	add_child(_standings_panel)
-	_standings = VBoxContainer.new()
-	_standings_panel.add_child(_standings)
+	var col := VBoxContainer.new()
+	_standings_panel.add_child(col)
+	_standings = Control.new()
+	_standings.custom_minimum_size = Vector2(STANDINGS_W, ROW_H * 8.0)
+	col.add_child(_standings)
+	_bet_info = _label(15)
+	_bet_info.add_theme_color_override("font_color", UiStyle.ACCENT)
+	col.add_child(_bet_info)
+	_mono = SystemFont.new()
+	_mono.font_names = PackedStringArray(["DejaVu Sans Mono", "Consolas", "Menlo", "Courier New", "monospace"])
+	for i in 8:
+		_rows[i] = _make_row(i)
 	_clock = _label(34)
 	_clock.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	_clock.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -321,6 +409,38 @@ func _make_race_ui() -> void:
 	_watch_bar.add_child(_button("Overview", func() -> void: race.cam.toggle_overview()))
 
 
+## One standings row (built once per marble; placed and styled in _refresh_standings).
+func _make_row(i: int) -> Dictionary:
+	var root := PanelContainer.new()
+	root.custom_minimum_size = Vector2(STANDINGS_W, ROW_H - 2.0)
+	root.size = root.custom_minimum_size
+	_standings.add_child(root)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 5)
+	root.add_child(h)
+	var bar := ColorRect.new()
+	bar.custom_minimum_size = Vector2(4, 0)
+	bar.color = Color(0, 0, 0, 0)
+	h.add_child(bar)
+	var pl := _label(16)
+	pl.custom_minimum_size = Vector2(20, 0)
+	h.add_child(pl)
+	var dot := Panel.new()
+	dot.custom_minimum_size = Vector2(15, 15)
+	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Marble.COLORS[i]
+	dot.add_theme_stylebox_override("panel", sb)
+	h.add_child(dot)
+	var nl := _label(16)
+	nl.custom_minimum_size = Vector2(108, 0)
+	h.add_child(nl)
+	var gap := _label(16)
+	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(gap)
+	return {"root": root, "bar": bar, "place": pl, "dot": dot, "dot_box": sb, "name": nl, "gap": gap, "tween": null, "y": -1.0}
+
+
 func _button(text: String, cb: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
@@ -336,6 +456,9 @@ func show_race() -> void:
 	_standings_panel.visible = true
 	_clock.visible = true
 	_watch_bar.visible = true
+	_leader_trail.clear()
+	for i: int in _rows:
+		_rows[i].y = -1.0
 	_refresh_standings()
 
 
@@ -408,32 +531,102 @@ func _process(delta: float) -> void:
 func _refresh_standings() -> void:
 	if race.flow == null:
 		return
-	for c in _standings.get_children():
-		c.queue_free()
+	if standings_card:
+		var card := StyleBoxFlat.new()
+		card.bg_color = Color(UiStyle.CARD_BG, 0.62)
+		card.set_corner_radius_all(12)
+		card.set_content_margin_all(8)
+		_standings_panel.add_theme_stylebox_override("panel", card)
+	else:
+		_standings_panel.remove_theme_stylebox_override("panel")
 	var order: Array = race.flow.standings(race.finish_order)
 	var leader: float = order[0].progress
+	if _leader_trail.is_empty() or leader > _leader_trail[_leader_trail.size() - 1].y:
+		_leader_trail.append(Vector2(race.race_time, leader))
+	var first_time: float = race.finish_times.get(race.finish_order[0], 0.0) if not race.finish_order.is_empty() else 0.0
 	var place := 0
 	for t in order:
 		place += 1
 		var m: Marble = t.marble
-		var row := HBoxContainer.new()
-		var pl := _label(16)
-		pl.text = "%d" % place
-		pl.custom_minimum_size = Vector2(22, 0)
-		row.add_child(pl)
-		row.add_child(_swatch(m.color))
-		var nl := _label(16)
+		var r: Dictionary = _rows[m.index]
 		var mine: bool = m.index == race.config.player_marble
-		nl.text = ("> " if m.index == race.watched else "  ") + m.marble_name + (" *" if mine else "")
-		nl.custom_minimum_size = Vector2(110, 0)
-		row.add_child(nl)
-		var info := _label(16)
-		if race.finish_times.has(m.index):
-			info.text = "%.1fs" % race.finish_times[m.index]
-		elif place > 1:
-			info.text = "-%.0fm" % (leader - t.progress)
-		row.add_child(info)
-		_standings.add_child(row)
+		var watched: bool = m.index == race.watched
+		var nl: Label = r.name
+		var pl: Label = r.place
+		var gap: Label = r.gap
+		pl.text = "%d" % place
+		if standings_player_bar:
+			nl.text = m.marble_name
+		else:
+			nl.text = ("> " if watched else "  ") + m.marble_name + (" *" if mine else "")
+		var ink := UiStyle.INK
+		if standings_player_bar and mine:
+			ink = UiStyle.ACCENT
+		nl.add_theme_color_override("font_color", ink)
+		(r.bar as ColorRect).color = UiStyle.ACCENT if standings_player_bar and mine else Color(0, 0, 0, 0)
+		var medal := standings_medals and place <= 3
+		var mc: Color = MEDALS[mini(place, 3) - 1]
+		pl.add_theme_color_override("font_color", mc if medal else ink)
+		var bg := StyleBoxFlat.new()
+		bg.set_corner_radius_all(6)
+		bg.bg_color = Color(0, 0, 0, 0)
+		if medal:
+			bg.bg_color = Color(mc, 0.16)
+		if standings_player_bar and watched:
+			bg.bg_color = bg.bg_color.blend(Color(1, 1, 1, 0.12))
+		(r.root as PanelContainer).add_theme_stylebox_override("panel", bg)
+		(r.dot_box as StyleBoxFlat).set_corner_radius_all(8 if standings_dots else 0)
+		gap.text = _gap_text(t, place, first_time)
+		gap.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if standings_mono_gap else HORIZONTAL_ALIGNMENT_LEFT
+		if standings_mono_gap:
+			gap.add_theme_font_override("font", _mono)
+			gap.add_theme_font_size_override("font_size", 15)
+		else:
+			gap.remove_theme_font_override("font")
+			gap.add_theme_font_size_override("font_size", 16)
+		_place_row(r, (place - 1) * ROW_H)
+	_bet_info.visible = race.betting_enabled
+	if race.betting_enabled:
+		var b: Dictionary = race.bet
+		if b.is_empty():
+			_bet_info.text = "No bet   Coins %d" % Betting.coins
+		else:
+			_bet_info.text = "Bet %d on %s %s\nCoins %d" % [b.stake, Marble.NAMES[b.marble], "top 3" if b.top3 else "to win", Betting.coins]
+
+
+## A row's gap column: finish time, or how far behind the leader (metres or seconds).
+func _gap_text(t: TrackFlow.Tracker, place: int, first_time: float) -> String:
+	var i := t.marble.index
+	if race.finish_times.has(i):
+		var ft: float = race.finish_times[i]
+		if standings_gap_seconds and place > 1:
+			return "+%.1fs" % (ft - first_time)
+		return "%.1fs" % ft
+	if place == 1:
+		return ""
+	if not standings_gap_seconds:
+		return "-%.0fm" % (_leader_trail[_leader_trail.size() - 1].y - t.progress)
+	# Time since the leader was where this marble is now.
+	for p: Vector2 in _leader_trail:
+		if p.y >= t.progress:
+			return "+%.1fs" % maxf(0.0, race.race_time - p.x)
+	return "+0.0s"
+
+
+func _place_row(r: Dictionary, y: float) -> void:
+	var root: Control = r.root
+	if is_equal_approx(float(r.y), y):
+		return
+	var old_tw: Tween = r.tween
+	if old_tw != null and old_tw.is_valid():
+		old_tw.kill()
+	if standings_animate and float(r.y) >= 0.0:
+		var tw := create_tween()
+		tw.tween_property(root, "position:y", y, 0.35).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		r.tween = tw
+	else:
+		root.position = Vector2(0, y)
+	r.y = y
 
 
 # --- Results -------------------------------------------------------------------------------
@@ -464,6 +657,9 @@ func _make_results() -> void:
 	_total_label = UiStyle.label("", 18, UiStyle.INK_DIM)
 	_total_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(_total_label)
+	_bet_label = UiStyle.label("", 16, UiStyle.ACCENT)
+	_bet_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(_bet_label)
 	v.add_child(HSeparator.new())
 	var stats_center := CenterContainer.new()
 	v.add_child(stats_center)
@@ -567,6 +763,8 @@ func show_results(rows: Array) -> void:
 	_score_label.text = "Score +%d" % pts
 	_total_label.text = "Total %d after %d race%s" % [race.session_points, race.races_run, "" if race.races_run == 1 else "s"] + \
 			("   (too late for points)" if finished and pts == 0 else "")
+	_bet_label.text = _bet_season_text()
+	_bet_label.visible = _bet_label.text != ""
 	var t: float = mine.get("time", -1.0)
 	_stat_values.time.text = ("%.1fs" % t) if t >= 0.0 else "-"
 	_stat_values.place.text = _ordinal(place) if place > 0 else "-"
@@ -592,6 +790,36 @@ func show_results(rows: Array) -> void:
 	_results.visible = true
 	_clock.visible = false
 	_again_button.grab_focus.call_deferred()
+
+
+## End card line for M5: what the bet paid, coins, and the season so far (or its champion).
+func _bet_season_text() -> String:
+	var parts: Array[String] = []
+	if race.betting_enabled:
+		var br: Dictionary = race.bet_result
+		if br.is_empty():
+			parts.append("No bet")
+		else:
+			var b: Dictionary = br.bet
+			var what := "Bet %d on %s %s: " % [b.stake, Marble.NAMES[b.marble], "top 3" if b.top3 else "to win"]
+			what += ("won %d" % br.won) if int(br.won) > 0 else "lost"
+			parts.append(what)
+			if int(br.refill) > 0:
+				parts.append("topped up +%d" % br.refill)
+		parts.append("Coins %d" % Betting.coins)
+	if race.seasons_enabled:
+		var sr: Dictionary = race.season_result
+		if not sr.is_empty():
+			var champ: int = sr.champion
+			var line := "Season %d over! Champion %s, %d pts" % [sr.season, Marble.NAMES[champ], sr.points[champ]]
+			if int(sr.bonus) > 0:
+				line += " (+%d coins)" % sr.bonus
+			parts.append(line)
+		else:
+			var lead := Betting.leader()
+			parts.append("Season %d, race %d of %d, leader %s %d pts" % [Betting.season, Betting.season_race,
+					race.season_length, Marble.NAMES[lead], Betting.season_points[lead]])
+	return "   ".join(PackedStringArray(parts))
 
 
 func toggle_results() -> void:
