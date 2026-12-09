@@ -21,7 +21,6 @@ var _viewport: SubViewport
 var _camera: Camera3D
 var _marbles: Array[MeshInstance3D] = []
 var _tags: Array[Label3D] = []
-var _ring: MeshInstance3D
 var _hover := -1
 var _time := 0.0
 
@@ -30,7 +29,7 @@ func _init() -> void:
 	stretch = true
 	focus_mode = Control.FOCUS_ALL
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	custom_minimum_size = Vector2(640, 220)
+	custom_minimum_size = Vector2(640, 150)
 
 
 func _ready() -> void:
@@ -88,17 +87,6 @@ func _ready() -> void:
 		tag.position = _home(i) + Vector3(0.0, -0.45, 0.0)
 		_viewport.add_child(tag)
 		_tags.append(tag)
-	var torus := TorusMesh.new()
-	torus.inner_radius = 0.3
-	torus.outer_radius = 0.36
-	_ring = MeshInstance3D.new()
-	_ring.mesh = torus
-	var rm := StandardMaterial3D.new()
-	rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	rm.albedo_color = UiStyle.ACCENT
-	_ring.material_override = rm
-	_viewport.add_child(_ring)
-	_ring.visible = selectable
 
 
 func _home(i: int) -> Vector3:
@@ -111,8 +99,6 @@ func select(i: int) -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
-	if _ring != null:
-		_ring.visible = selectable
 	for i in _marbles.size():
 		var mi := _marbles[i]
 		var is_picked := selectable and i == selected
@@ -127,9 +113,11 @@ func _process(delta: float) -> void:
 			mi.rotation.y = lerp_angle(mi.rotation.y, -PI * 0.5, k * 0.6)
 		else:
 			mi.rotation.y += deg_to_rad(SPIN) * delta * (1.0 if i % 2 == 0 else -1.0)
-		_tags[i].modulate.a = 1.0 if (is_picked or not selectable) else 0.75
-	if selectable and _ring != null:
-		_ring.position = _ring.position.lerp(_home(selected) + Vector3(0.0, -0.24, 0.0), 1.0 - exp(-12.0 * delta))
+		# The picked marble's name is bigger and bright; the rest are dimmed.
+		var tag := _tags[i]
+		tag.modulate.a = 1.0 if (is_picked or not selectable) else 0.55
+		tag.scale = tag.scale.lerp(Vector3.ONE * (1.35 if is_picked else 1.0), k)
+		tag.outline_modulate = UiStyle.ACCENT if is_picked else Color.BLACK
 
 
 func _gui_input(event: InputEvent) -> void:

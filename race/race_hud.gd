@@ -134,11 +134,11 @@ func _make_setup() -> void:
 	page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	page.offset_left = 40
 	page.offset_right = -40
-	page.offset_top = 24
-	page.offset_bottom = -20
-	page.add_theme_constant_override("separation", 12)
+	page.offset_top = 16
+	page.offset_bottom = -16
+	page.add_theme_constant_override("separation", 8)
 	_setup.add_child(page)
-	page.add_child(UiStyle.title(56))
+	page.add_child(UiStyle.title(46))
 
 	var card_row := CenterContainer.new()
 	page.add_child(card_row)
@@ -171,25 +171,24 @@ func _make_setup() -> void:
 	page.add_child(pl)
 	_picker = MarblePicker.new()
 	_picker.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_picker.custom_minimum_size = Vector2(640, 200)
+	_picker.custom_minimum_size = Vector2(640, 150)
 	_picker.picked.connect(_pick)
 	page.add_child(_picker)
 	_picked_label = UiStyle.label("", 22)
 	_picked_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	page.add_child(_picked_label)
 
-	var start_row := CenterContainer.new()
-	page.add_child(start_row)
-	var go := UiStyle.text_button("Start race", _on_start, true, 26, 60.0)
-	go.custom_minimum_size.x = 360
-	start_row.add_child(go)
+	# Options, Start race and Title in one row along the bottom.
 	var buttons := HBoxContainer.new()
 	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
 	buttons.add_theme_constant_override("separation", 14)
 	page.add_child(buttons)
 	buttons.add_child(UiStyle.icon_button(Glyph.Kind.GEAR, "Options", "Options", _show_options))
+	var go := UiStyle.text_button("Start race", _on_start, true, 26, 84.0)
+	go.custom_minimum_size.x = 340
+	buttons.add_child(go)
 	buttons.add_child(UiStyle.icon_button(Glyph.Kind.HOME, "Title screen", "Title", func() -> void: race.go_to_title()))
-	var dbg := UiStyle.text_button("Track debug", func() -> void: get_tree().change_scene_to_file("res://ui/track_debug.tscn"), false, 14, 36.0)
+	var dbg := UiStyle.text_button("Track debug", func() -> void: get_tree().change_scene_to_file("res://ui/track_debug.tscn"), false, 13, 30.0)
 	dbg.size_flags_vertical = Control.SIZE_SHRINK_END
 	buttons.add_child(dbg)
 	_options = OptionsMenu.new()
@@ -289,6 +288,7 @@ func _button(text: String, cb: Callable) -> Button:
 	b.text = text
 	b.custom_minimum_size = Vector2(56, 44)
 	b.focus_mode = Control.FOCUS_NONE
+	UiStyle.style_button(b)
 	b.pressed.connect(cb)
 	return b
 
@@ -346,6 +346,7 @@ func _process(delta: float) -> void:
 			_next_label.text = "Next race (seed %d) in %d..." % [race.config.track_seed + 1, ceili(race.next_countdown)]
 		else:
 			_next_label.text = ""
+		_stop_button.visible = race.next_countdown > 0.0
 	if not _clock.visible:
 		return
 	match race.state:
@@ -408,18 +409,18 @@ func _make_results() -> void:
 	_results.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_results)
 	_card = UiStyle.card()
-	_card.custom_minimum_size = Vector2(560, 0)
+	_card.custom_minimum_size = Vector2(640, 0)
 	_results.add_child(_card)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 10)
+	v.add_theme_constant_override("separation", 6)
 	_card.add_child(v)
-	_end_title = UiStyle.label("", 34)
+	_end_title = UiStyle.label("", 30)
 	_end_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(_end_title)
 	_end_sub = UiStyle.label("", 16, UiStyle.INK_DIM)
 	_end_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(_end_sub)
-	_score_label = UiStyle.label("", 40, UiStyle.ACCENT)
+	_score_label = UiStyle.label("", 34, UiStyle.ACCENT)
 	_score_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(_score_label)
 	_total_label = UiStyle.label("", 18, UiStyle.INK_DIM)
@@ -429,18 +430,18 @@ func _make_results() -> void:
 	var stats_center := CenterContainer.new()
 	v.add_child(stats_center)
 	var stats := GridContainer.new()
-	stats.columns = 3
-	stats.add_theme_constant_override("h_separation", 26)
+	stats.columns = END_STATS.size()
+	stats.add_theme_constant_override("h_separation", 10)
 	stats.add_theme_constant_override("v_separation", 8)
 	stats_center.add_child(stats)
 	for st: Array in END_STATS:
 		var tile := VBoxContainer.new()
-		tile.custom_minimum_size = Vector2(140, 0)
+		tile.custom_minimum_size = Vector2(100, 0)
 		tile.add_theme_constant_override("separation", 0)
 		var g := Glyph.make(st[1], 30.0)
 		g.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		tile.add_child(g)
-		var value := UiStyle.label("", 24)
+		var value := UiStyle.label("", 22)
 		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		tile.add_child(value)
 		var name_l := UiStyle.label(st[2], 13, UiStyle.INK_DIM)
@@ -456,9 +457,14 @@ func _make_results() -> void:
 	_results_grid.add_theme_constant_override("h_separation", 14)
 	_results_grid.add_theme_constant_override("v_separation", 2)
 	table_center.add_child(_results_grid)
+	var next_row := HBoxContainer.new()
+	next_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	next_row.add_theme_constant_override("separation", 12)
+	v.add_child(next_row)
 	_next_label = UiStyle.label("", 16, UiStyle.INK_DIM)
-	_next_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(_next_label)
+	next_row.add_child(_next_label)
+	_stop_button = UiStyle.text_button("Stay here", _stay_here, false, 14, 30.0)
+	next_row.add_child(_stop_button)
 	var buttons := HBoxContainer.new()
 	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
 	buttons.add_theme_constant_override("separation", 10)
@@ -469,13 +475,10 @@ func _make_results() -> void:
 	buttons.add_child(UiStyle.icon_button(Glyph.Kind.DICE, "A random new track (N)", "Random", _random_race))
 	buttons.add_child(UiStyle.icon_button(Glyph.Kind.MARBLE, "Pick a different marble", "Marble", _change_marble))
 	buttons.add_child(UiStyle.icon_button(Glyph.Kind.HOME, "Back to the title screen", "Title", func() -> void: race.go_to_title()))
-	var small := HBoxContainer.new()
-	small.alignment = BoxContainer.ALIGNMENT_CENTER
-	small.add_theme_constant_override("separation", 10)
-	v.add_child(small)
-	_stop_button = UiStyle.text_button("Stay here", _stay_here, false, 15, 34.0)
-	small.add_child(_stop_button)
-	small.add_child(UiStyle.text_button("Hide card (H)", func() -> void: _results.visible = false, false, 15, 34.0))
+	var hint := UiStyle.label("R again   N random track   H hide this card   Esc setup", 13, UiStyle.INK_DIM)
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.visible = not (OS.has_feature("mobile") or DisplayServer.is_touchscreen_available())
+	v.add_child(hint)
 
 
 func _stay_here() -> void:
@@ -549,11 +552,13 @@ func show_results(rows: Array) -> void:
 		_results_grid.add_child(UiStyle.label(str(r.points), 16, col))
 		_results_grid.add_child(UiStyle.label(str(r.overtakes), 16, col))
 	_results.visible = true
+	_clock.visible = false
 	_again_button.grab_focus.call_deferred()
 
 
 func toggle_results() -> void:
 	_results.visible = not _results.visible
+	_clock.visible = not _results.visible
 
 
 func refresh_results(rows: Array) -> void:
