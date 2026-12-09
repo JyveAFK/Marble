@@ -152,8 +152,20 @@ var _funnels := {}
 var _pair_ahead := {}
 ## Seconds between refreshes of the place the race-place rules use (Race.place_rules_interval).
 var rule_interval := 1.0
+## Pack pacing (Race.pack_pacing): marbles are pushed up to each piece's nominal speed and
+## braked above it, which keeps the pack together and the race on its target time. Off:
+## gravity sets the speed; only stalling marbles get a push, speeds are capped at
+## free_speed_cap x nominal (so they don't fly off), and the race-place speed rules and
+## slipstream become a small push or drag along the track (FREE_PLACE_ACCEL).
+var pacing := true
+var free_speed_cap := 1.8
 var _next_rule_time := -1.0
 const OVERTAKE_MARGIN := 0.5
+## Without pack pacing: below this fraction of the nominal speed a marble is pushed (so it
+## never stalls on a near-flat stretch)...
+const FREE_RESCUE_FRACTION := 0.4
+## ...and the place/slipstream factor (e.g. 1.06 = +6%) pushes (factor - 1) x this, m/s^2.
+const FREE_PLACE_ACCEL := 6.0
 
 
 func _init(p_pieces: Array[TrackPiece], marbles: Array[Marble], p_seed: int) -> void:
@@ -407,6 +419,15 @@ func _apply(t: Tracker) -> void:
 			var vh := Vector3(v.x, 0.0, v.z)
 			if vh.length() > hi:
 				m.apply_central_force(-vh.normalized() * minf(BRAKE_ACCEL, (vh.length() - hi) * 3.0) * m.mass)
+	elif not pacing:
+		var base := nominal / _place_speed(t)
+		var lo := base * FREE_RESCUE_FRACTION
+		if v_t < lo:
+			a = ASSIST_ACCEL * m.accel_factor() * clampf((lo - v_t) / lo + 0.25, 0.0, 1.0)
+		a += (_place_speed(t) - 1.0) * FREE_PLACE_ACCEL * m.accel_factor()
+		var cap := base * free_speed_cap
+		if v_t > cap:
+			a = -minf(BRAKE_ACCEL, (v_t - cap) * 3.0)
 	elif v_t < nominal:
 		a = ASSIST_ACCEL * m.accel_factor() * clampf((nominal - v_t) / nominal * 1.5 + 0.15, 0.0, 1.0)
 	elif v_t > hi:
