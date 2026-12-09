@@ -22,7 +22,7 @@ const float STRIPE_HALF = 0.5;
 const float BAND_HALF = 0.2;
 const float POLE = 0.95;
 // Size of the number spot (sine of its angular radius).
-const float SPOT = 0.42;
+const float SPOT = 0.6;
 
 // 5x7 pixel digits 0-9, one row per entry from the top, 5 bits per row (bit 4 = left).
 const int DIGITS[70] = {

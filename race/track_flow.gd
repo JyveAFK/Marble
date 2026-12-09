@@ -117,6 +117,16 @@ class Tracker:
 	var piece_enter := {}
 	## Where it was when it was last reset (for reports).
 	var debug := ""
+	## Race stats (from the gate opening until it finishes): top speed in m/s, marbles it
+	## passed, times it was passed, and distance rolled (for the spin count).
+	var max_speed := 0.0
+	var overtakes := 0
+	var overtaken := 0
+	var distance := 0.0
+
+	## Whole turns the marble has made, worked out from the distance it rolled.
+	func spins() -> int:
+		return floori(distance / (TAU * TrackConst.MARBLE_RADIUS))
 
 
 var pieces: Array[TrackPiece] = []
@@ -128,6 +138,11 @@ var lowest_y := 0.0
 var rng := RandomNumberGenerator.new()
 ## Per piece: {"center": Vector3, "slope": float} for funnels.
 var _funnels := {}
+## Settled order of each pair of marbles, "a:b" (a < b) -> true while a is ahead. A pass
+## only counts once the marble behind gets OVERTAKE_MARGIN metres clear in front, so two
+## marbles jostling side by side don't rack up passes.
+var _pair_ahead := {}
+const OVERTAKE_MARGIN := 0.5
 
 
 func _init(p_pieces: Array[TrackPiece], marbles: Array[Marble], p_seed: int) -> void:
@@ -167,6 +182,7 @@ func update(delta: float, active: bool) -> void:
 		_locate(t)
 	if active:
 		_rank()
+		_track_stats(delta)
 	for t in trackers:
 		if not active:
 			t.best_time = time
@@ -192,6 +208,37 @@ func _rank() -> void:
 			if absf(rel.dot(t.right)) < SLIPSTREAM_LATERAL and rel.dot(t.tangent) > 0.2:
 				t.slipstream = true
 				break
+
+
+## Top speed, distance rolled and passes for every marble still racing.
+func _track_stats(delta: float) -> void:
+	for t in trackers:
+		if t.finished:
+			continue
+		var v := t.marble.linear_velocity.length()
+		t.max_speed = maxf(t.max_speed, v)
+		if t.marble.on_track:
+			t.distance += v * delta
+	for i in trackers.size():
+		for j in range(i + 1, trackers.size()):
+			var a := trackers[i]
+			var b := trackers[j]
+			var key := "%d:%d" % [i, j]
+			var gap := a.progress - b.progress
+			if a.finished or b.finished:
+				continue
+			if not _pair_ahead.has(key):
+				_pair_ahead[key] = gap >= 0.0
+				continue
+			var a_ahead: bool = _pair_ahead[key]
+			if a_ahead and gap < -OVERTAKE_MARGIN:
+				_pair_ahead[key] = false
+				b.overtakes += 1
+				a.overtaken += 1
+			elif not a_ahead and gap > OVERTAKE_MARGIN:
+				_pair_ahead[key] = true
+				a.overtakes += 1
+				b.overtaken += 1
 
 
 static func nominal_speed(kind: String) -> float:

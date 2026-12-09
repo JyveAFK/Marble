@@ -24,6 +24,8 @@ var camera_distance := 1.0
 var orbit_speed := 1.0
 ## Drag up looks down (and the other way round).
 var invert_drag := false
+## The marble last picked (0-7), on the title screen or the race setup.
+var marble := 0
 
 
 func _ready() -> void:
@@ -37,11 +39,12 @@ func _ready() -> void:
 		camera_distance = clampf(float(cfg.get_value("camera", "distance", camera_distance)), CAMERA_DISTANCE_MIN, CAMERA_DISTANCE_MAX)
 		orbit_speed = clampf(float(cfg.get_value("camera", "orbit_speed", orbit_speed)), ORBIT_SPEED_MIN, ORBIT_SPEED_MAX)
 		invert_drag = bool(cfg.get_value("camera", "invert_drag", invert_drag))
+		marble = clampi(int(cfg.get_value("race", "marble", marble)), 0, 7)
 	_apply_window()
 
 
 ## Sets one option by name ("quality", "fullscreen", "show_fps", "camera_distance",
-## "orbit_speed", "invert_drag"), saves, and tells listeners.
+## "orbit_speed", "invert_drag", "marble"), saves, and tells listeners.
 func set_option(key: String, value: Variant) -> void:
 	match key:
 		"quality":
@@ -56,6 +59,8 @@ func set_option(key: String, value: Variant) -> void:
 			orbit_speed = clampf(float(value), ORBIT_SPEED_MIN, ORBIT_SPEED_MAX)
 		"invert_drag":
 			invert_drag = bool(value)
+		"marble":
+			marble = clampi(int(value), 0, 7)
 		_:
 			push_warning("Unknown setting: " + key)
 			return
@@ -72,6 +77,7 @@ func save() -> void:
 	cfg.set_value("camera", "distance", camera_distance)
 	cfg.set_value("camera", "orbit_speed", orbit_speed)
 	cfg.set_value("camera", "invert_drag", invert_drag)
+	cfg.set_value("race", "marble", marble)
 	cfg.save(SAVE_PATH)
 
 

@@ -58,7 +58,7 @@ func _make_ui() -> void:
 	var box := VBoxContainer.new()
 	_panel.add_child(box)
 	var title := Label.new()
-	title.text = "Marble Roller - track debug"
+	title.text = UiStyle.GAME_NAME + " - track debug"
 	box.add_child(title)
 	var row := HBoxContainer.new()
 	box.add_child(row)

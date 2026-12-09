@@ -1,4 +1,4 @@
-# Marble Roller
+# !Marbles
 
 Pick one of 8 marbles and watch them race down a track generated from a seed.
 Built with Godot 4.7 (GDScript, Jolt physics). The plan lives in the project's
@@ -21,8 +21,10 @@ distance, drag speed and invert. Everything saves as it changes
 
 **Play** opens the race screen:
 
-- Type a seed (or press **Random**), pick a route (Very short, Short, Medium or
-  Long: about 1, 3, 5 or 10 minutes), pick your marble and press **Start race**.
+- Type a seed (or press the dice for a random one), pick a route (Very short,
+  Short, Medium or Long: about 1, 3, 5 or 10 minutes), click your marble (the
+  eight marbles turn in 3D; arrow keys work too) and press **Start race**. The
+  marble you pick is remembered (also from the title screen).
 - The camera follows your marble. **<** / **>** (or Tab / Shift+Tab, or keys
   1-8) watch another marble, **Mine** (Space) goes back to yours, **Overview**
   (O) shows the whole track. R races the same track again. Drag with any mouse
@@ -30,9 +32,13 @@ distance, drag speed and invert. Everything saves as it changes
 - When the first marble crosses the line a 10 second finish window opens.
   Marbles over the line inside it score points (placeholder table: 10, 8, 6, 5,
   4, 3, 2, 1); later ones score 0. When the window closes the clock stops and
-  the results show, then the next race (seed + 1) starts after a 5 second
-  countdown. **Select different marble** opens the setup with the next seed
-  ready; **Stay here** stops the countdown.
+  the **end card** shows (styled after the finish cards in Downhill Surf and Solar
+  Punk Glider): your place, your score for the race and your total this session,
+  your marble's stats (place, time, top speed, marbles passed, times passed, spins
+  worked out from distance rolled), the standings, and icon buttons: **Again**
+  (same track), **Next** (seed + 1), **Random** (dice), **Marble** (pick another)
+  and **Title**. The next race (seed + 1) starts on its own after 5 seconds
+  unless you press **Stay here**. H hides the card, N starts a random track.
 - Marbles start in random lanes each race.
 - Esc leaves the race and goes back to the setup; Esc again (or **Title
   screen**) goes back to the title.
@@ -230,7 +236,7 @@ pass over each other), crossover routes keep 1 m between passes, and the
 estimated time is within 10% of the target. The same checks run in GitHub
 Actions on every pull request (200 seeds per length), plus six race simulations
 and a rendered check on the Compatibility renderer (under xvfb) that fails on
-shader errors and uploads screenshots of the title, options and a race as the
+shader errors and uploads screenshots of the title, options, race setup, a race and the end card as the
 `screenshots` artifact.
 
 ## Not done yet

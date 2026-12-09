@@ -5,7 +5,7 @@ config_version=5
 
 [application]
 
-config/name="Marble Roller"
+config/name="!Marbles"
 config/description="Pick a marble and watch it race down a seeded track."
 run/main_scene="res://ui/title.tscn"
 config/icon="res://icon.svg"

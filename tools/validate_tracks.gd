@@ -23,7 +23,7 @@ func _init() -> void:
 
 	var failed := 0
 	var total := 0
-	print("Marble Roller track validation: %d seeds from %d, lengths %s min" % [n, start, opts.lengths])
+	print("!Marbles track validation: %d seeds from %d, lengths %s min" % [n, start, opts.lengths])
 	for minutes in lengths:
 		var zero := {}
 		var several := {}
