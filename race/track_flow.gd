@@ -33,7 +33,7 @@ const STUCK_PROGRESS := 0.3
 ## Top speed in the run-out after the finish line.
 const RUNOUT_SPEED := 1.2
 const MAX_RESETS_PER_PIECE := 2
-const FUNNEL_ORBIT := 0.9
+const FUNNEL_ORBIT := 0.85
 const FUNNEL_LOW_FRACTION := 0.55
 const FUNNEL_RING_PULL := 1.5
 
@@ -52,6 +52,9 @@ const DRIFT_ACCEL := 1.4
 const SLIPSTREAM_BOOST := 1.04
 const SLIPSTREAM_GAP := 1.3
 const SLIPSTREAM_LATERAL := 0.5
+## After the laps, a marble still circling in the bowl isn't counted as stuck for this long
+## (it spirals in slowly on a shallow cone, so its progress along the centreline creeps).
+const FUNNEL_SPIRAL_GRACE := 20.0
 ## Funnel: for the first circle_time seconds in the bowl (set per funnel by the seed) a
 ## marble is held at orbit speed near the rim, so the pack laps round together and
 ## bumps each other about before the spiral in to the hole.
@@ -344,6 +347,18 @@ func _funnel_circling(t: Tracker) -> bool:
 	return r > float(f.path_radius) * 0.55 and r < float(f.rim_radius) - 0.2 and p.y < c.y + 0.3
 
 
+## True while a marble is still moving round the bowl after its laps, within the grace time.
+func _funnel_spiralling(t: Tracker) -> bool:
+	if not _funnels.has(t.piece):
+		return false
+	var f: Dictionary = _funnels[t.piece]
+	var in_piece := time - float(t.piece_enter.get(t.piece, time))
+	if in_piece > float(f.circle_time) + FUNNEL_SPIRAL_GRACE:
+		return false
+	var v := t.marble.linear_velocity
+	return Vector2(v.x, v.z).length() > 0.6
+
+
 ## Circling phase: hold the marble at orbit speed for its radius, so it laps the bowl
 ## instead of spiralling in. Collisions with other marbles still knock it in and out.
 func _circle(t: Tracker) -> void:
@@ -451,8 +466,8 @@ func _check(t: Tracker, delta: float) -> void:
 	if t.off_time > OFF_TRACK_GRACE:
 		reset_marble(t, "off track")
 		return
-	if _funnel_circling(t):
-		# Lapping the bowl on purpose: not stuck.
+	if _funnel_circling(t) or _funnel_spiralling(t):
+		# Lapping the bowl on purpose, or still orbiting in towards the hole: not stuck.
 		t.best_progress = maxf(t.best_progress, t.progress)
 		t.best_time = time
 	elif t.progress > t.best_progress + STUCK_PROGRESS:
