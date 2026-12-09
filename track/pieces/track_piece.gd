@@ -26,9 +26,14 @@ var family := ""
 var start_progress := 0.0
 var length := 0.0
 var params := {}
+## The generator's data for this piece (sampled centerlines), used by the race systems.
+var spec: PieceSpec
+## The switch on toggle and three-way pieces, else null.
+var route_switch: RouteSwitch
 
 
-func setup(spec: PieceSpec) -> void:
+func setup(p_spec: PieceSpec) -> void:
+	spec = p_spec
 	kind = spec.kind
 	family = spec.family
 	drop = spec.drop

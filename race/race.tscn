@@ -1,0 +1,33 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://race/race.gd" id="0_main"]
+[ext_resource type="Environment" path="res://world/default_environment.tres" id="1_lip1t"]
+[ext_resource type="Script" path="res://track/track_builder.gd" id="2_iqn4a"]
+[ext_resource type="Script" path="res://race/race_camera.gd" id="3_g0dry"]
+[ext_resource type="Script" path="res://race/race_hud.gd" id="4_g1gks"]
+
+[node name="Race" type="Node3D" unique_id=2024043576]
+script = ExtResource("0_main")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=2146660705]
+environment = ExtResource("1_lip1t")
+
+[node name="Sun" type="DirectionalLight3D" parent="." unique_id=34774935]
+transform = Transform3D(0.81915206, -0.46984634, 0.32898995, 0, 0.57357645, 0.81915206, -0.57357645, -0.6710101, 0.46984634, 0, 0, 0)
+light_energy = 0.9
+shadow_enabled = true
+directional_shadow_max_distance = 120.0
+
+[node name="Track" type="Node3D" parent="." unique_id=812785128]
+script = ExtResource("2_iqn4a")
+
+[node name="Marbles" type="Node3D" parent="." unique_id=1179781147]
+
+[node name="RaceCamera" type="Camera3D" parent="." unique_id=386280812]
+current = true
+fov = 65.0
+far = 1500.0
+script = ExtResource("3_g0dry")
+
+[node name="HUD" type="CanvasLayer" parent="." unique_id=1680679676]
+script = ExtResource("4_g1gks")

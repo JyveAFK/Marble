@@ -37,29 +37,7 @@ func _ready() -> void:
 
 
 func _make_world() -> void:
-	var env := Environment.new()
-	env.background_mode = Environment.BG_SKY
-	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color("6fa8dc")
-	sky_mat.sky_horizon_color = Color("dfe9f3")
-	sky_mat.ground_horizon_color = Color("dfe9f3")
-	sky_mat.ground_bottom_color = Color("9aa5b1")
-	var sky := Sky.new()
-	sky.sky_material = sky_mat
-	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.86, 0.88, 0.92)
-	env.ambient_light_energy = 0.55
-	env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	var we := WorldEnvironment.new()
-	we.environment = env
-	add_child(we)
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-55, 35, 0)
-	sun.light_energy = 0.9
-	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 120.0
-	add_child(sun)
+	# WorldEnvironment and Sun are nodes in track_debug.tscn (shared world/default_environment.tres).
 	builder = TrackBuilder.new()
 	builder.name = "Track"
 	add_child(builder)
@@ -113,6 +91,10 @@ func _make_ui() -> void:
 	gen.text = "Regenerate"
 	gen.pressed.connect(regenerate)
 	box.add_child(gen)
+	var race := Button.new()
+	race.text = "Back to the race screen"
+	race.pressed.connect(func() -> void: get_tree().change_scene_to_file("res://race/race.tscn"))
+	box.add_child(race)
 	var views := HBoxContainer.new()
 	box.add_child(views)
 	for v in [["Overview", DebugCamera.Mode.OVERVIEW], ["Ride", DebugCamera.Mode.RIDE], ["Fly", DebugCamera.Mode.FLY]]:

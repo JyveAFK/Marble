@@ -1,0 +1,391 @@
+class_name TrackFlow
+extends RefCounted
+## "TrackFlow": small hidden forces that keep a race flowing while the marbles still roll
+## on real physics (Jolt). Every physics tick, for every marble, it:
+##   - finds where the marble is on the track (piece, route, distance along it),
+##   - nudges it along the track when it's slower than the piece's band, brakes it gently
+##     when it's faster (so a race lasts about the length that was picked),
+##   - in the T-piece of switches and crossovers, steers it toward the route it's taking,
+##   - spirals it down the funnel by easing the orbit speed as it gets near the hole,
+##   - puts it back on a checkpoint (start of its piece) when it leaves the track or
+##     hasn't moved forward for a while. A marble that keeps getting stuck on one piece
+##     is moved on to the next piece, so a race always finishes.
+
+signal marble_reset(marble: Marble, reason: String)
+
+## Samples searched either side of the last known position (4 m).
+const WINDOW := 16
+const ASSIST_ACCEL := 3.0
+const BRAKE_ACCEL := 4.0
+## Speed band around each piece's nominal speed.
+const LOW_FRACTION := 0.6
+const HIGH_FRACTION := 1.1
+const STEER_K := 14.0
+const STEER_DAMP := 5.0
+const STEER_MAX := 8.0
+## Beyond the channel's half width plus this, the marble counts as off the track.
+const OFF_TRACK_LATERAL := 0.9
+const OFF_TRACK_GRACE := 0.75
+const STUCK_TIME := 5.0
+const STUCK_PROGRESS := 0.3
+## Top speed in the run-out after the finish line.
+const RUNOUT_SPEED := 1.2
+const MAX_RESETS_PER_PIECE := 2
+const FUNNEL_ORBIT := 0.85
+const FUNNEL_RING_PULL := 1.5
+
+
+class Tracker:
+	var marble: Marble
+	var piece := 0
+	var route := 0
+	var idx := 0
+	## Distance along the current route.
+	var s := 0.0
+	## Distance along the whole track (routes scaled to the main path).
+	var progress := 0.0
+	var best_progress := 0.0
+	var best_time := 0.0
+	var off_time := 0.0
+	var resets := 0
+	var piece_resets := {}
+	var steer_route := -1
+	var steer_piece := -1
+	var finished := false
+	var tangent := Vector3.RIGHT
+	var up := Vector3.UP
+	var right := Vector3.BACK
+	## Time this marble entered each piece (for measured speeds).
+	var piece_enter := {}
+	## Where it was when it was last reset (for reports).
+	var debug := ""
+
+
+var pieces: Array[TrackPiece] = []
+## Per piece: Array of TrackPath (every route; one for single-route pieces).
+var paths: Array = []
+var trackers: Array[Tracker] = []
+var time := 0.0
+var lowest_y := 0.0
+var rng := RandomNumberGenerator.new()
+## Per piece: {"center": Vector3, "slope": float} for funnels.
+var _funnels := {}
+
+
+func _init(p_pieces: Array[TrackPiece], marbles: Array[Marble], seed: int) -> void:
+	pieces = p_pieces
+	rng.seed = seed
+	lowest_y = INF
+	for i in pieces.size():
+		var spec := pieces[i].spec
+		paths.append(spec.all_paths())
+		for part in spec.parts:
+			if part.type == "funnel":
+				_funnels[i] = {"center": part.center, "slope": part.slope, "path_radius": part.path_radius,
+					"rim_radius": part.rim_radius}
+		for p in spec.all_paths():
+			for pt in p.points:
+				lowest_y = minf(lowest_y, pt.y)
+	for m in marbles:
+		var t := Tracker.new()
+		t.marble = m
+		t.piece_enter[0] = 0.0
+		trackers.append(t)
+		_locate(t)
+		t.best_progress = t.progress
+
+
+func tracker_of(m: Marble) -> Tracker:
+	for t in trackers:
+		if t.marble == m:
+			return t
+	return null
+
+
+## active: false before the start (positions only), true once racing.
+func update(delta: float, active: bool) -> void:
+	time += delta
+	for t in trackers:
+		_locate(t)
+		if not active:
+			t.best_time = time
+			continue
+		_apply(t)
+		_check(t, delta)
+
+
+static func nominal_speed(kind: String) -> float:
+	match kind:
+		"drop":
+			return TrackConst.SPEED_DROP
+		"peg_board", "diverter_board":
+			return TrackConst.SPEED_BOARD
+		"funnel":
+			return TrackConst.SPEED_FUNNEL
+		"wavy_channel":
+			return TrackConst.SPEED_WAVY
+		"toggle_alternating", "toggle_one_off", "crossover", "crossover_3way":
+			return TrackConst.SPEED_ROUTES
+		"start_gate":
+			return 3.0
+	return TrackConst.SPEED_CURVE
+
+
+# --- Where is the marble? ----------------------------------------------------------------
+
+## Nearest sample of path to pos within [from, to]. Returns Vector2(index, squared distance).
+static func _scan(path: TrackPath, pos: Vector3, from: int, to: int) -> Vector2:
+	from = maxi(from, 0)
+	to = mini(to, path.size() - 1)
+	var best := INF
+	var best_i := from
+	for i in range(from, to + 1):
+		var d := path.points[i].distance_squared_to(pos)
+		if d < best:
+			best = d
+			best_i = i
+	return Vector2(best_i, best)
+
+
+func _locate(t: Tracker) -> void:
+	var pos := t.marble.global_position
+	var routes: Array = paths[t.piece]
+	var cur_size: int = routes[t.route].size()
+	var best := Vector2(0, INF)
+	var best_r := 0
+	var best_piece := t.piece
+	for r in routes.size():
+		var p: TrackPath = routes[r]
+		var c := t.idx if r == t.route else roundi(float(t.idx) * p.size() / cur_size)
+		var res := _scan(p, pos, c - WINDOW, c + WINDOW)
+		if res.y < best.y:
+			best = res
+			best_r = r
+	var here: TrackPath = routes[best_r]
+	if int(best.x) >= here.size() - 4 and t.piece + 1 < pieces.size():
+		var next: Array = paths[t.piece + 1]
+		for r in next.size():
+			var res := _scan(next[r], pos, 0, WINDOW)
+			if res.y < best.y:
+				best = res
+				best_r = r
+				best_piece = t.piece + 1
+	elif int(best.x) <= 3 and t.piece > 0:
+		var prev: Array = paths[t.piece - 1]
+		for r in prev.size():
+			var p: TrackPath = prev[r]
+			var res := _scan(p, pos, p.size() - 1 - WINDOW, p.size() - 1)
+			if res.y < best.y:
+				best = res
+				best_r = r
+				best_piece = t.piece - 1
+	if best_piece != t.piece:
+		t.piece = best_piece
+		if not t.piece_enter.has(t.piece):
+			t.piece_enter[t.piece] = time
+	t.route = best_r
+	t.idx = int(best.x)
+	_update_frame(t)
+
+
+func _update_frame(t: Tracker) -> void:
+	var path: TrackPath = paths[t.piece][t.route]
+	var i := t.idx
+	t.tangent = path.tangents[i]
+	t.up = path.up_at(i)
+	t.right = path.right_at(i)
+	var along := (t.marble.global_position - path.points[i]).dot(t.tangent)
+	t.s = clampf(path.distances()[i] + along, 0.0, path.length())
+	var piece := pieces[t.piece]
+	t.progress = piece.start_progress + t.s / maxf(path.length(), 0.001) * piece.length
+
+
+# --- Forces ------------------------------------------------------------------------------
+
+func _apply(t: Tracker) -> void:
+	var m := t.marble
+	var piece := pieces[t.piece]
+	var v := m.linear_velocity
+	var tan := t.tangent
+	var v_t := v.dot(tan)
+	var after_line := piece.kind == "finish_gate" and t.s > float(piece.params.get("finish_line_s", 8.0))
+	if t.finished or after_line:
+		if v_t > RUNOUT_SPEED:
+			m.apply_central_force(-tan * minf(BRAKE_ACCEL, (v_t - RUNOUT_SPEED) * 3.0) * m.mass)
+		return
+	if tan.y < -0.75 and v.y > -0.3:
+		# Landed at the bottom of a hole: push along the chute that leads away.
+		var path: TrackPath = paths[t.piece][t.route]
+		var j := t.idx
+		while j < path.size() - 1 and path.tangents[j].y < -0.3:
+			j += 1
+		tan = path.tangents[j]
+		v_t = v.dot(tan)
+	elif tan.y < -0.75:
+		# Falling through the funnel hole: gravity does the work, we only keep the marble
+		# over the catch chute below.
+		var pt: Vector3 = (paths[t.piece][t.route] as TrackPath).points[t.idx]
+		var e := Vector3(pt.x - m.global_position.x, 0.0, pt.z - m.global_position.z)
+		var vh := Vector3(v.x, 0.0, v.z)
+		m.apply_central_force((e * STEER_K - vh * STEER_DAMP).limit_length(STEER_MAX) * m.mass)
+		return
+	var hi := nominal_speed(piece.kind) * HIGH_FRACTION
+	if _funnels.has(t.piece):
+		var f: Dictionary = _funnels[t.piece]
+		var c: Vector3 = f.center
+		var r := Vector2(m.global_position.x - c.x, m.global_position.z - c.z).length()
+		hi = minf(hi, sqrt(float(f.slope) * 9.8 * maxf(r, 0.3)) * FUNNEL_ORBIT)
+		# The bowl's outer ring is flat: lean marbles inward there so they don't circle
+		# the rim wall for ever.
+		if r > float(f.path_radius) * 0.9:
+			var inward := Vector3(c.x - m.global_position.x, 0.0, c.z - m.global_position.z).normalized()
+			m.apply_central_force(inward * FUNNEL_RING_PULL * m.mass)
+	var lo := hi * LOW_FRACTION / HIGH_FRACTION
+	var a := 0.0
+	if v_t < lo:
+		a = ASSIST_ACCEL * clampf((lo - v_t) / lo + 0.25, 0.0, 1.0)
+	elif v_t > hi:
+		a = -minf(BRAKE_ACCEL, (v_t - hi) * 3.0)
+	if a != 0.0:
+		m.apply_central_force(tan * a * m.mass)
+	if paths[t.piece].size() > 1:
+		_steer(t, piece)
+
+
+## In the T-piece, pull the marble toward the route it's taking: the switch's open route,
+## or (plain crossover) a route picked when the marble arrived.
+func _steer(t: Tracker, piece: TrackPiece) -> void:
+	var trough: float = piece.params.get("trough_len", 6.5)
+	if t.s < 1.0 or t.s > trough + 0.4:
+		return
+	var routes: Array = paths[t.piece]
+	var target := 0
+	if piece.route_switch != null:
+		target = piece.route_switch.open_route
+	else:
+		if t.steer_piece != t.piece:
+			t.steer_piece = t.piece
+			t.steer_route = rng.randi_range(0, routes.size() - 1)
+		target = t.steer_route
+	var f := (routes[target] as TrackPath).sample(t.s)
+	var m := t.marble
+	var tan: Vector3 = f.tangent
+	var e: Vector3 = f.pos - m.global_position
+	e -= tan * e.dot(tan)
+	e.y = 0.0
+	var vp := m.linear_velocity - tan * m.linear_velocity.dot(tan)
+	vp.y = 0.0
+	var force := (e * STEER_K - vp * STEER_DAMP).limit_length(STEER_MAX)
+	m.apply_central_force(force * m.mass)
+
+
+# --- Off track and stuck -----------------------------------------------------------------
+
+func _check(t: Tracker, delta: float) -> void:
+	if t.finished:
+		return
+	var m := t.marble
+	var path: TrackPath = paths[t.piece][t.route]
+	var rel := m.global_position - path.points[t.idx]
+	var hw := path.half_widths[t.idx]
+	var vertical := rel.dot(t.up)
+	var below := -1.5 if _funnels.has(t.piece) else -0.8
+	var off := absf(rel.dot(t.right)) > hw + OFF_TRACK_LATERAL or vertical < below or rel.length() > 5.0
+	if off and _funnels.has(t.piece):
+		# Anywhere inside the bowl counts as on the track.
+		var f: Dictionary = _funnels[t.piece]
+		var c: Vector3 = f.center
+		var p := m.global_position
+		var in_bowl := Vector2(p.x - c.x, p.z - c.z).length() < float(f.rim_radius) and p.y > c.y - 4.0 and p.y < c.y + 1.5
+		off = not in_bowl
+	if m.global_position.y < lowest_y - 4.0:
+		reset_marble(t, "fell")
+		return
+	t.off_time = t.off_time + delta if off else 0.0
+	if t.off_time > OFF_TRACK_GRACE:
+		reset_marble(t, "off track")
+		return
+	if t.progress > t.best_progress + STUCK_PROGRESS:
+		t.best_progress = t.progress
+		t.best_time = time
+	elif time - t.best_time > STUCK_TIME:
+		reset_marble(t, "stuck")
+
+
+## Puts a marble back at the start of its current piece (or the next piece if it has
+## already been reset there twice), clear of other marbles.
+func reset_marble(t: Tracker, reason: String) -> void:
+	var dp: TrackPath = paths[t.piece][t.route]
+	var rel := t.marble.global_position - dp.points[t.idx]
+	t.debug = "route %d s %.1f/%.1f lat %.2f up %.2f v %.2f" % [t.route, t.s, dp.length(), rel.dot(t.right), rel.dot(t.up), t.marble.linear_velocity.length()]
+	var pi := t.piece
+	if int(t.piece_resets.get(pi, 0)) >= MAX_RESETS_PER_PIECE and pi + 1 < pieces.size():
+		pi += 1
+	t.piece_resets[pi] = int(t.piece_resets.get(pi, 0)) + 1
+	var path: TrackPath = paths[pi][0]
+	var s := minf(1.0, path.length() * 0.3)
+	var spot := _free_spot(path, s, t.marble)
+	var f := path.sample(spot.x)
+	var pos: Vector3 = f.pos + f.up * (TrackConst.MARBLE_RADIUS + 0.05) + f.right * spot.y
+	t.marble.teleport(pos, f.tangent * 1.5)
+	t.piece = pi
+	t.route = 0
+	t.idx = _scan(path, pos, 0, path.size() - 1).x
+	if not t.piece_enter.has(pi):
+		t.piece_enter[pi] = time
+	_update_frame(t)
+	t.best_progress = t.progress
+	t.best_time = time
+	t.off_time = 0.0
+	t.resets += 1
+	marble_reset.emit(t.marble, reason)
+
+
+## Finds a spot near distance s on path not taken by another marble: Vector2(s, lateral).
+func _free_spot(path: TrackPath, s: float, me: Marble) -> Vector2:
+	var hw := path.sample(s).half_width as float
+	var lat_max := maxf(hw - TrackConst.MARBLE_RADIUS - 0.1, 0.0)
+	for back in [0.0, 0.7, 1.4]:
+		var ss := maxf(s - back, 0.1)
+		for lat in [0.0, 0.55, -0.55]:
+			var l := clampf(lat, -lat_max, lat_max)
+			var f := path.sample(ss)
+			var p: Vector3 = f.pos + f.right * l + f.up * TrackConst.MARBLE_RADIUS
+			var clear := true
+			for o in trackers:
+				if o.marble != me and o.marble.global_position.distance_to(p) < TrackConst.MARBLE_RADIUS * 2.2:
+					clear = false
+					break
+			if clear:
+				return Vector2(ss, l)
+	return Vector2(s, 0.0)
+
+
+# --- Standings and measurements ------------------------------------------------------------
+
+## Trackers ordered by race position (finished marbles first, in finishing order).
+func standings(finish_order: Array) -> Array[Tracker]:
+	var out: Array[Tracker] = []
+	for i in finish_order:
+		out.append(trackers[i])
+	var rest: Array[Tracker] = []
+	for t in trackers:
+		if not out.has(t):
+			rest.append(t)
+	rest.sort_custom(func(a: Tracker, b: Tracker) -> bool: return a.progress > b.progress)
+	out.append_array(rest)
+	return out
+
+
+## Average measured speed per piece kind over every marble: {kind: [metres, seconds]}.
+func measured_speeds() -> Dictionary:
+	var out := {}
+	for t in trackers:
+		for i in range(1, pieces.size() - 1):
+			if t.piece_enter.has(i) and t.piece_enter.has(i + 1) and not t.piece_resets.has(i):
+				var k := pieces[i].kind
+				if not out.has(k):
+					out[k] = [0.0, 0.0]
+				out[k][0] += pieces[i].length
+				out[k][1] += float(t.piece_enter[i + 1]) - float(t.piece_enter[i])
+	return out

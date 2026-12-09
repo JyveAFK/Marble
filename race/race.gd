@@ -1,0 +1,279 @@
+class_name Race
+extends Node3D
+## M2 race screen: generate the track from a seed, drop eight identical marbles behind the
+## start gate, count down, open the gate and race. The camera follows your marble (or any
+## other). When the first marble crosses the line a 10 second window opens; marbles over
+## the line inside it score points, later ones score nothing.
+##
+## Keys: 1-8 watch a marble, Tab / Shift+Tab next / previous, Space your marble,
+## O overview, R race again.
+##
+## Command line (after --): --seed=N --length=M --marble=1..8 --autostart
+## --report (print results and measured speeds, wait for every marble, then quit;
+## exit code 1 if a marble didn't finish or there were more than --max_resets=4 resets)
+## --shot=path.png --shot_at=seconds (screenshot during the race, then quit)
+
+signal race_done(report: Dictionary)
+
+enum State { SETUP, BUILDING, COUNTDOWN, RACING, FINISHED }
+
+const FINISH_WINDOW := 10.0
+const COUNTDOWN_TIME := 3.0
+## Placeholder points for places 1-8 inside the finish window.
+const POINTS := [10, 8, 6, 5, 4, 3, 2, 1]
+## With --report, how long to keep going after the window for stragglers.
+const REPORT_TAIL := 120.0
+
+@onready var builder: TrackBuilder = $Track
+@onready var marbles_root: Node3D = $Marbles
+@onready var cam: RaceCamera = $RaceCamera
+@onready var hud: RaceHud = $HUD
+
+var config := RaceConfig.make(1, 3.0, 0)
+var layout: TrackLayout
+var flow: TrackFlow
+var marbles: Array[Marble] = []
+var state := State.SETUP
+var race_time := 0.0
+var countdown := 0.0
+var first_finish := -1.0
+var finish_order: Array[int] = []
+var finish_times := {}
+var points := {}
+var watched := 0
+var report_mode := false
+var _cli := {}
+var _shot_done := false
+var _build_id := 0
+
+
+func _ready() -> void:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--"):
+			var kv := arg.substr(2).split("=", true, 1)
+			_cli[kv[0]] = kv[1] if kv.size() > 1 else "1"
+	if _cli.has("seed"):
+		config.seed = RaceConfig.seed_from_text(_cli.seed)
+	if _cli.has("length"):
+		config.length_minutes = float(_cli.length)
+	if _cli.has("marble"):
+		config.player_marble = clampi(int(_cli.marble) - 1, 0, 7)
+	report_mode = _cli.has("report")
+	hud.setup(self)
+	if _cli.has("autostart"):
+		start_race()
+	else:
+		hud.show_setup()
+		if _cli.has("shot"):
+			_shot_done = true
+			_take_shot()
+
+
+## Builds the track for the current config and lines the marbles up behind the gate.
+func start_race() -> void:
+	_build_id += 1
+	var my_id := _build_id
+	state = State.BUILDING
+	_clear_marbles()
+	cam.flow = null
+	finish_order.clear()
+	finish_times.clear()
+	points.clear()
+	first_finish = -1.0
+	race_time = 0.0
+	DebugOverlay.seed_text = str(config.seed)
+	hud.show_building()
+	await get_tree().process_frame
+	layout = TrackGenerator.generate(config)
+	if not layout.ok:
+		hud.show_message("Couldn't build a track for seed %d: %s" % [config.seed, layout.error])
+		state = State.SETUP
+		return
+	await builder.build_async(layout)
+	if my_id != _build_id:
+		return
+	_spawn_marbles()
+	flow = TrackFlow.new(builder.pieces, marbles, config.seed)
+	flow.marble_reset.connect(_on_marble_reset)
+	cam.setup(flow, layout.bounds())
+	watch(config.player_marble)
+	var finish: TrackPiece = builder.pieces[builder.pieces.size() - 1]
+	(finish.get_node("FinishLine") as Area3D).body_entered.connect(_on_finish_line)
+	countdown = COUNTDOWN_TIME
+	state = State.COUNTDOWN
+	hud.show_race()
+
+
+func _clear_marbles() -> void:
+	for m in marbles:
+		m.queue_free()
+	marbles.clear()
+
+
+func _spawn_marbles() -> void:
+	var start := builder.pieces[0]
+	for i in 8:
+		var m := Marble.create(i)
+		var marker := start.get_node("Spawn%d" % (i + 1)) as Marker3D
+		marbles_root.add_child(m)
+		m.global_position = marker.global_position
+		m.reset_physics_interpolation()
+		marbles.append(m)
+
+
+func _physics_process(delta: float) -> void:
+	match state:
+		State.COUNTDOWN:
+			flow.update(delta, false)
+			countdown -= delta
+			if countdown <= 0.0:
+				_open_gate()
+				state = State.RACING
+		State.RACING, State.FINISHED:
+			race_time += delta
+			flow.update(delta, true)
+			if state == State.RACING:
+				var window_over := first_finish >= 0.0 and race_time >= first_finish + FINISH_WINDOW
+				var timed_out := race_time > layout.target_time * 3.0 + 60.0
+				if window_over or timed_out:
+					_end_race()
+			elif report_mode:
+				var tail_over := race_time > maxf(first_finish, 0.0) + FINISH_WINDOW + REPORT_TAIL
+				if finish_order.size() == marbles.size() or tail_over:
+					_finish_report()
+	if _cli.has("shot") and not _shot_done and state >= State.RACING and race_time >= float(_cli.get("shot_at", "5")):
+		_shot_done = true
+		_take_shot()
+
+
+func _open_gate() -> void:
+	var gate := builder.pieces[0].get_node_or_null("ReleaseGate") as AnimatableBody3D
+	if gate == null:
+		return
+	var tw := create_tween()
+	tw.set_process_mode(Tween.TWEEN_PROCESS_PHYSICS)
+	tw.tween_property(gate, "position", gate.position - gate.transform.basis.y * 0.75, 0.25)
+	tw.tween_callback(func() -> void:
+		gate.visible = false
+		for c in gate.get_children():
+			if c is CollisionShape3D:
+				c.disabled = true)
+
+
+func _on_finish_line(body: Node3D) -> void:
+	var m := body as Marble
+	if m == null or finish_times.has(m.index) or state < State.RACING:
+		return
+	var t := flow.tracker_of(m)
+	t.finished = true
+	finish_times[m.index] = race_time
+	if first_finish < 0.0:
+		first_finish = race_time
+	var in_window := race_time <= first_finish + FINISH_WINDOW
+	points[m.index] = POINTS[finish_order.size()] if in_window else 0
+	finish_order.append(m.index)
+	hud.on_finished(m, finish_order.size(), race_time, points[m.index])
+	if state == State.FINISHED:
+		hud.refresh_results(results())
+
+
+func _end_race() -> void:
+	state = State.FINISHED
+	hud.show_results(results())
+	if not report_mode and _cli.has("quit"):
+		get_tree().quit()
+
+
+## One row per marble, in race order.
+func results() -> Array:
+	var rows := []
+	var place := 0
+	for t in flow.standings(finish_order):
+		place += 1
+		var i := t.marble.index
+		rows.append({"place": place, "index": i, "name": t.marble.marble_name, "color": t.marble.color,
+			"time": finish_times.get(i, -1.0), "points": points.get(i, 0), "resets": t.resets,
+			"player": i == config.player_marble})
+	return rows
+
+
+func _on_marble_reset(m: Marble, reason: String) -> void:
+	hud.on_reset(m, reason)
+	if report_mode:
+		var t := flow.tracker_of(m)
+		print("  reset %-7s %-9s at %6.1fs on piece %d %s  %s" % [m.marble_name, reason, race_time, t.piece, builder.pieces[t.piece].kind, t.debug])
+
+
+func _finish_report() -> void:
+	state = State.SETUP
+	var report := {"seed": config.seed, "minutes": config.length_minutes, "target": layout.target_time,
+		"estimate": layout.est_time(), "first": first_finish, "results": results(),
+		"speeds": flow.measured_speeds(), "switches": _switch_report()}
+	print_report(report)
+	race_done.emit(report)
+	if _cli.has("report"):
+		# Pass/fail for CI: every marble must finish, with few checkpoint resets.
+		var dnf := 0
+		var resets := 0
+		for row in report.results:
+			dnf += 1 if row.time < 0.0 else 0
+			resets += row.resets
+		var max_resets := int(_cli.get("max_resets", "4"))
+		var ok := dnf == 0 and resets <= max_resets
+		print("RESULT: %s (%d did not finish, %d resets, max %d)" % ["PASS" if ok else "FAIL", dnf, resets, max_resets])
+		get_tree().quit(0 if ok else 1)
+
+
+func _switch_report() -> Array:
+	var out := []
+	for p in builder.pieces:
+		if p.route_switch != null:
+			out.append({"kind": p.kind, "passes": p.route_switch.passes.duplicate()})
+	return out
+
+
+static func print_report(r: Dictionary) -> void:
+	print("Race seed %d, %.0f min: target %.0fs, generator estimate %.0fs, winner %.1fs" % [
+		r.seed, r.minutes, r.target, r.estimate, r.first])
+	for row in r.results:
+		var t: float = row.time
+		print("  %d. %-7s %s  %2d pts  %d resets" % [row.place, row.name,
+			("%6.1fs" % t) if t >= 0.0 else "   DNF ", row.points, row.resets])
+	for k in r.speeds:
+		var v: Array = r.speeds[k]
+		print("  speed %-18s %.2f m/s (nominal %.2f)" % [k, v[0] / maxf(v[1], 0.001), TrackFlow.nominal_speed(k)])
+	for s in r.switches:
+		print("  switch %-18s route passes %s" % [s.kind, s.passes])
+
+
+func watch(i: int) -> void:
+	if marbles.is_empty():
+		return
+	watched = posmod(i, marbles.size())
+	cam.watch(marbles[watched])
+	hud.on_watch(marbles[watched])
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not (event is InputEventKey and event.pressed and not event.echo):
+		return
+	var k: int = event.keycode
+	if k >= KEY_1 and k <= KEY_8:
+		watch(k - KEY_1)
+	elif k == KEY_TAB:
+		watch(watched + (-1 if event.shift_pressed else 1))
+	elif k == KEY_SPACE:
+		watch(config.player_marble)
+	elif k == KEY_O:
+		cam.toggle_overview()
+	elif k == KEY_R and state >= State.COUNTDOWN:
+		start_race()
+
+
+func _take_shot() -> void:
+	for i in 3:
+		await get_tree().process_frame
+	get_viewport().get_texture().get_image().save_png(_cli.shot)
+	print("Saved ", _cli.shot)
+	if not report_mode:
+		get_tree().quit()
