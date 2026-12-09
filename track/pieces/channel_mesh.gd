@@ -93,6 +93,12 @@ static func build(path: TrackPath, left_wall := true, right_wall := true, ring_s
 				faces.append_array([prev_col[j], cring[j], prev_col[j2], prev_col[j2], cring[j], cring[j2]])
 		prev_col = cring
 
+	# Cap both ends of the swept profile, so a channel end never shows the hollow inside
+	# of its walls and floor.
+	_cap(path, 0, profile(path.half_widths[0], left_wall, right_wall, ARC_SEGMENTS), -path.tangents[0], verts, normals, indices)
+	var last := path.size() - 1
+	_cap(path, last, profile(path.half_widths[last], left_wall, right_wall, ARC_SEGMENTS), path.tangents[last], verts, normals, indices)
+
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
@@ -101,6 +107,22 @@ static func build(path: TrackPath, left_wall := true, right_wall := true, ring_s
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return {"mesh": mesh, "faces": faces}
+
+
+static func _cap(path: TrackPath, i: int, prof: PackedVector2Array, n: Vector3,
+		verts: PackedVector3Array, normals: PackedVector3Array, indices: PackedInt32Array) -> void:
+	var tri := Geometry2D.triangulate_polygon(prof)
+	if tri.is_empty():
+		return
+	var base := verts.size()
+	var pos := path.points[i]
+	var right := path.right_at(i)
+	var up := path.up_at(i)
+	for p2 in prof:
+		verts.append(pos + right * p2.x + up * p2.y)
+		normals.append(n)
+	for k in tri:
+		indices.append(base + k)
 
 
 ## Funnel bowl: flat outer ring, cone down to the hole, rim wall with a gap for the chute.
@@ -142,29 +164,42 @@ static func funnel(part: Dictionary) -> Dictionary:
 			_quad(st, q[0] + down, q[2] + down, q[1] + down, q[3] + down, -n0, -n0, -n1, -n1)
 			faces.append_array([q[0], q[2], q[1], q[1], q[2], q[3]])
 			faces.append_array([q[0] + down, q[1] + down, q[2] + down, q[1] + down, q[3] + down, q[2] + down])
-		# Rim wall, except across the gap where the entry chute comes in.
-		# Compare angles relative to the gap start, so a gap that crosses +-PI (after the
-		# piece is turned to its heading) still opens in the right place.
-		var am := (a0 + a1) * 0.5
-		var gap_w := float(part.gap_to) - float(part.gap_from)
-		if wrapf(am - float(part.gap_from), 0.0, TAU) <= gap_w:
-			continue
-		var h := TrackConst.WALL_HEIGHT
+	# Rim wall from the gap's end round to its start, cut exactly at the gap so it meets
+	# the entry chute's walls with no opening.
+	var h := TrackConst.WALL_HEIGHT
+	var a_start: float = part.gap_to
+	var a_end: float = float(part.gap_from) + TAU
+	a_end = a_start + wrapf(a_end - a_start, 0.0, TAU)
+	var wsegs := maxi(8, ceili((a_end - a_start) / (TAU / float(segs))))
+	var lo := y0 - ft
+	var ring_pt := func(a: float, r: float, y: float) -> Vector3:
+		return Vector3(c.x + cos(a) * r, y, c.z + sin(a) * r)
+	for s in wsegs:
+		var a0 := lerpf(a_start, a_end, float(s) / float(wsegs))
+		var a1 := lerpf(a_start, a_end, float(s + 1) / float(wsegs))
+		var d0 := Vector3(cos(a0), 0, sin(a0))
 		for off in [0.0, TrackConst.WALL_THICKNESS]:
 			var r: float = rim + off
-			var lo := y0 - ft
-			var p00 := Vector3(c.x + d0.x * r, lo, c.z + d0.z * r)
-			var p01 := Vector3(c.x + d1.x * r, lo, c.z + d1.z * r)
-			var p10 := Vector3(c.x + d0.x * r, y0 + h, c.z + d0.z * r)
-			var p11 := Vector3(c.x + d1.x * r, y0 + h, c.z + d1.z * r)
+			var p00: Vector3 = ring_pt.call(a0, r, lo)
+			var p01: Vector3 = ring_pt.call(a1, r, lo)
+			var p10: Vector3 = ring_pt.call(a0, r, y0 + h)
+			var p11: Vector3 = ring_pt.call(a1, r, y0 + h)
 			var nn := -d0 if off == 0.0 else d0
 			_quad(st, p00, p01, p10, p11, nn, nn, nn, nn)
 			faces.append_array([p00, p10, p01, p01, p10, p11])
-		var t0 := Vector3(c.x + d0.x * rim, y0 + h, c.z + d0.z * rim)
-		var t1 := Vector3(c.x + d1.x * rim, y0 + h, c.z + d1.z * rim)
-		var t2 := t0 + d0 * TrackConst.WALL_THICKNESS
-		var t3 := t1 + d1 * TrackConst.WALL_THICKNESS
+		var t0: Vector3 = ring_pt.call(a0, rim, y0 + h)
+		var t1: Vector3 = ring_pt.call(a1, rim, y0 + h)
+		var t2: Vector3 = ring_pt.call(a0, rim + TrackConst.WALL_THICKNESS, y0 + h)
+		var t3: Vector3 = ring_pt.call(a1, rim + TrackConst.WALL_THICKNESS, y0 + h)
 		_quad(st, t0, t1, t2, t3, Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP)
+	# Close both wall ends.
+	for a in [a_start, a_end]:
+		var tn := Vector3(-sin(a), 0, cos(a))
+		var q0: Vector3 = ring_pt.call(a, rim, lo)
+		var q1: Vector3 = ring_pt.call(a, rim + TrackConst.WALL_THICKNESS, lo)
+		var q2: Vector3 = ring_pt.call(a, rim, y0 + h)
+		var q3: Vector3 = ring_pt.call(a, rim + TrackConst.WALL_THICKNESS, y0 + h)
+		_quad(st, q0, q1, q2, q3, tn, tn, tn, tn)
 	st.index()
 	return {"mesh": st.commit(), "faces": faces}
 

@@ -5,6 +5,9 @@ extends Node3D
 ## other). When the first marble crosses the line a 10 second window opens; marbles over
 ## the line inside it score points, later ones score nothing.
 ##
+## Marbles start in random lanes. When the window closes the results show, and the next
+## race (seed + 1) starts after a 5 second countdown unless the player picks another marble.
+##
 ## Keys: 1-8 watch a marble, Tab / Shift+Tab next / previous, Space your marble,
 ## O overview, R race again.
 ##
@@ -12,6 +15,7 @@ extends Node3D
 ## --report (print results and measured speeds, wait for every marble, then quit;
 ## exit code 1 if a marble didn't finish or there were more than --max_resets=4 resets)
 ## --shot=path.png --shot_at=seconds (screenshot during the race, then quit)
+## --timescale=N (run N times faster, for checking long races)
 
 signal race_done(report: Dictionary)
 
@@ -23,6 +27,8 @@ const COUNTDOWN_TIME := 3.0
 const POINTS := [10, 8, 6, 5, 4, 3, 2, 1]
 ## With --report, how long to keep going after the window for stragglers.
 const REPORT_TAIL := 120.0
+## After the results show, the next race (seed + 1) starts after this many seconds.
+const NEXT_RACE_DELAY := 5.0
 
 @onready var builder: TrackBuilder = $Track
 @onready var marbles_root: Node3D = $Marbles
@@ -41,6 +47,10 @@ var finish_order: Array[int] = []
 var finish_times := {}
 var points := {}
 var watched := 0
+## Race clock frozen when the finish window closes.
+var end_time := -1.0
+## Seconds until the next race starts on its own (seed + 1); < 0 when not counting.
+var next_countdown := -1.0
 var report_mode := false
 var _cli := {}
 var _shot_done := false
@@ -59,6 +69,10 @@ func _ready() -> void:
 	if _cli.has("marble"):
 		config.player_marble = clampi(int(_cli.marble) - 1, 0, 7)
 	report_mode = _cli.has("report")
+	if _cli.has("timescale"):
+		# Dev aid for recording or checking long races: run the game N times faster.
+		Engine.time_scale = float(_cli.timescale)
+		Engine.max_physics_steps_per_frame = 32
 	hud.setup(self)
 	if _cli.has("autostart"):
 		start_race()
@@ -81,6 +95,8 @@ func start_race() -> void:
 	points.clear()
 	first_finish = -1.0
 	race_time = 0.0
+	end_time = -1.0
+	next_countdown = -1.0
 	DebugOverlay.seed_text = str(config.seed)
 	hud.show_building()
 	await get_tree().process_frame
@@ -112,9 +128,21 @@ func _clear_marbles() -> void:
 
 func _spawn_marbles() -> void:
 	var start := builder.pieces[0]
+	# Random start lanes every race (repeatable per seed in --report runs).
+	var lanes := [0, 1, 2, 3, 4, 5, 6, 7]
+	var rng := RandomNumberGenerator.new()
+	if report_mode:
+		rng.seed = config.seed
+	else:
+		rng.randomize()
+	for i in range(lanes.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var tmp: int = lanes[i]
+		lanes[i] = lanes[j]
+		lanes[j] = tmp
 	for i in 8:
 		var m := Marble.create(i)
-		var marker := start.get_node("Spawn%d" % (i + 1)) as Marker3D
+		var marker := start.get_node("Spawn%d" % (lanes[i] + 1)) as Marker3D
 		marbles_root.add_child(m)
 		m.global_position = marker.global_position
 		m.reset_physics_interpolation()
@@ -144,6 +172,29 @@ func _physics_process(delta: float) -> void:
 	if _cli.has("shot") and not _shot_done and state >= State.RACING and race_time >= float(_cli.get("shot_at", "5")):
 		_shot_done = true
 		_take_shot()
+
+
+func _process(delta: float) -> void:
+	if next_countdown > 0.0:
+		next_countdown -= delta
+		if next_countdown <= 0.0:
+			next_race()
+
+
+## The clock the player sees: stops when the race ends.
+func display_time() -> float:
+	return end_time if end_time >= 0.0 else race_time
+
+
+## Next track: seed + 1, same length and marble.
+func next_race() -> void:
+	next_countdown = -1.0
+	config.seed += 1
+	start_race()
+
+
+func stop_countdown() -> void:
+	next_countdown = -1.0
 
 
 func _open_gate() -> void:
@@ -179,6 +230,9 @@ func _on_finish_line(body: Node3D) -> void:
 
 func _end_race() -> void:
 	state = State.FINISHED
+	end_time = race_time
+	if not report_mode:
+		next_countdown = NEXT_RACE_DELAY
 	hud.show_results(results())
 	if not report_mode and _cli.has("quit"):
 		get_tree().quit()

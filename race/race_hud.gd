@@ -20,6 +20,8 @@ var _watch_bar: HBoxContainer
 var _watch_label: Label
 var _results: PanelContainer
 var _results_grid: GridContainer
+var _next_label: Label
+var _stop_button: Button
 var _message: Label
 var _refresh := 0.0
 
@@ -260,6 +262,11 @@ func _process(delta: float) -> void:
 		_toast_time -= delta
 		if _toast_time <= 0.0:
 			_toast.visible = false
+	if _results.visible:
+		if race.next_countdown > 0.0:
+			_next_label.text = "Next race (seed %d) in %d..." % [race.config.seed + 1, ceili(race.next_countdown)]
+		else:
+			_next_label.text = ""
 	if not _clock.visible:
 		return
 	match race.state:
@@ -271,7 +278,9 @@ func _process(delta: float) -> void:
 			else:
 				_clock.text = "%.1f" % race.race_time
 		_:
-			_clock.text = "%.1f" % race.race_time
+			_clock.text = "%.1f" % race.display_time()
+			if race.next_countdown > 0.0 and not _results.visible:
+				_clock.text += "   Next race in %d" % ceili(race.next_countdown)
 	_refresh -= delta
 	if _refresh <= 0.0:
 		_refresh = 0.25
@@ -331,12 +340,27 @@ func _make_results() -> void:
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	box.add_child(row)
-	row.add_child(_button("Race again", func() -> void: race.start_race()))
-	row.add_child(_button("New race", show_setup))
-	row.add_child(_button("Keep watching", func() -> void: _results.visible = false))
+	_next_label = _label(20)
+	_next_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(_next_label)
+	row.add_child(_button("Next race now", func() -> void: race.next_race()))
+	row.add_child(_button("Select different marble", _change_marble))
+	_stop_button = _button("Stay here", func() -> void:
+		race.stop_countdown()
+		_stop_button.visible = false)
+	row.add_child(_stop_button)
+	row.add_child(_button("Hide", func() -> void: _results.visible = false))
+
+
+## Setup panel with the next seed ready, so the player can switch marble and carry on.
+func _change_marble() -> void:
+	race.stop_countdown()
+	race.config.seed += 1
+	show_setup()
 
 
 func show_results(rows: Array) -> void:
+	_stop_button.visible = race.next_countdown > 0.0
 	for c in _results_grid.get_children():
 		c.queue_free()
 	for h in ["", "", "Marble", "Time", "Points"]:

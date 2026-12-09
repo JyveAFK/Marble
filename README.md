@@ -16,7 +16,11 @@ Open the folder in Godot 4.7.x and press Play. The main scene is the race screen
   (O) shows the whole track. R races the same track again.
 - When the first marble crosses the line a 10 second finish window opens.
   Marbles over the line inside it score points (placeholder table: 10, 8, 6, 5,
-  4, 3, 2, 1); later ones score 0. The results table shows when the window closes.
+  4, 3, 2, 1); later ones score 0. When the window closes the clock stops and
+  the results show, then the next race (seed + 1) starts after a 5 second
+  countdown. **Select different marble** opens the setup with the next seed
+  ready; **Stay here** stops the countdown.
+- Marbles start in random lanes each race.
 
 **Track debug screen** (button on the setup panel, or open
 `ui/track_debug.tscn`) is the M1 inspection screen:
@@ -98,9 +102,10 @@ identical, so who wins is down to bumps and bounces. `TrackFlow` adds small
 hidden forces every physics tick:
 
 - **Speed band.** Each piece type has a nominal speed (`TrackConst.SPEED_*`,
-  the same numbers the generator uses for its time estimate). Below 60% of it a
-  marble gets a gentle push along the track; above 110% it's braked. That's why
-  races land close to the length you picked.
+  the same numbers the generator uses for its time estimate, scaled by
+  `TrackFlow.PACE`). Below it a marble is pushed along the track, harder the
+  slower it is, so it gets up to speed quickly on gentle sections; above it,
+  it's braked. That's why races land close to the length you picked.
 - **Switches and crossovers.** In the T-piece the marble is steered toward the
   route it's taking: the switch's open route, or a random one on a plain
   crossover. Gates sit at the route mouths, and a gate only closes once no
@@ -108,7 +113,7 @@ hidden forces every physics tick:
   Alternating toggles flip every marble, one-off toggles flip once, and the
   three-way switch sweeps 1, 2, 3, 2, 1...
 - **Funnel.** Marbles are leaned inward on the bowl's flat outer ring and their
-  orbit speed eases off nearer the hole, so they spiral in and drop through;
+  orbit speed is braked more nearer the hole, so they spiral in and drop through;
   falling through the hole they're kept over the catch chute.
 - **Checkpoints.** A marble that leaves the track for 0.75 s, falls, or makes no
   progress for 5 s is put back at the start of its piece. A marble reset twice
@@ -123,10 +128,11 @@ godot --headless --fixed-fps 60 --path . res://race/race.tscn -- --seed=3 --leng
 
 prints every marble's time, points and resets, the measured average speed per
 piece type, and how many marbles took each switch route, then exits with code 1
-if a marble didn't finish or there were more than 4 resets. Across 72 test races
-(24 at 1 minute, 24 at 3, 16 at 5, 8 at 10) there were 2 resets in total and
-every marble finished. Winners came in at 93-120% of the target time for 1
-minute races, 94-111% for 3 minutes, 94-108% for 5 and 94-105% for 10.
+if a marble didn't finish or there were more than 4 resets. Across 88 test races
+(16 at 1 minute, 48 at 3, 8 at 5, 8 at 10, 8 at 10 counted once) there was 1
+reset in total and every marble finished. Winners came in at 87-105% of the
+target time for 1 minute races, 93-103% for 3 minutes, 98-101% for 5 and
+97-100% for 10. Add `--timescale=8` to watch a race (or take a `--shot`) faster.
 
 ## Checks
 

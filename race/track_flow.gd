@@ -3,8 +3,8 @@ extends RefCounted
 ## "TrackFlow": small hidden forces that keep a race flowing while the marbles still roll
 ## on real physics (Jolt). Every physics tick, for every marble, it:
 ##   - finds where the marble is on the track (piece, route, distance along it),
-##   - nudges it along the track when it's slower than the piece's band, brakes it gently
-##     when it's faster (so a race lasts about the length that was picked),
+##   - pushes it along the track when it's slower than the piece's nominal speed, brakes
+##     it gently when it's well over (so a race lasts about the length that was picked),
 ##   - in the T-piece of switches and crossovers, steers it toward the route it's taking,
 ##   - spirals it down the funnel by easing the orbit speed as it gets near the hole,
 ##   - puts it back on a checkpoint (start of its piece) when it leaves the track or
@@ -15,11 +15,13 @@ signal marble_reset(marble: Marble, reason: String)
 
 ## Samples searched either side of the last known position (4 m).
 const WINDOW := 16
-const ASSIST_ACCEL := 3.0
+const ASSIST_ACCEL := 4.0
 const BRAKE_ACCEL := 4.0
-## Speed band around each piece's nominal speed.
-const LOW_FRACTION := 0.6
-const HIGH_FRACTION := 1.1
+## Speed band around each piece's nominal speed: pushed up to it, braked above HIGH.
+const HIGH_FRACTION := 1.0
+## Scales every nominal speed so the winner's time lands on the race length picked
+## (marbles reach speed quickly and gain a little extra on drops).
+const PACE := 0.95
 const STEER_K := 14.0
 const STEER_DAMP := 5.0
 const STEER_MAX := 8.0
@@ -32,6 +34,7 @@ const STUCK_PROGRESS := 0.3
 const RUNOUT_SPEED := 1.2
 const MAX_RESETS_PER_PIECE := 2
 const FUNNEL_ORBIT := 0.85
+const FUNNEL_LOW_FRACTION := 0.55
 const FUNNEL_RING_PULL := 1.5
 
 
@@ -229,7 +232,7 @@ func _apply(t: Tracker) -> void:
 		var vh := Vector3(v.x, 0.0, v.z)
 		m.apply_central_force((e * STEER_K - vh * STEER_DAMP).limit_length(STEER_MAX) * m.mass)
 		return
-	var hi := nominal_speed(piece.kind) * HIGH_FRACTION
+	var hi := nominal_speed(piece.kind) * PACE * HIGH_FRACTION
 	if _funnels.has(t.piece):
 		var f: Dictionary = _funnels[t.piece]
 		var c: Vector3 = f.center
@@ -240,10 +243,24 @@ func _apply(t: Tracker) -> void:
 		if r > float(f.path_radius) * 0.9:
 			var inward := Vector3(c.x - m.global_position.x, 0.0, c.z - m.global_position.z).normalized()
 			m.apply_central_force(inward * FUNNEL_RING_PULL * m.mass)
-	var lo := hi * LOW_FRACTION / HIGH_FRACTION
+	# Below the nominal speed the push grows the slower the marble is, so marbles pick
+	# up speed briskly on gentle (near-flat) sections instead of creeping up to it.
+	var nominal := hi / HIGH_FRACTION
 	var a := 0.0
-	if v_t < lo:
-		a = ASSIST_ACCEL * clampf((lo - v_t) / lo + 0.25, 0.0, 1.0)
+	if _funnels.has(t.piece):
+		# In the bowl only rescue slow marbles: a steady push would hold them in orbit
+		# instead of letting them spiral down to the hole.
+		var lo := nominal * FUNNEL_LOW_FRACTION
+		if v_t < lo:
+			a = ASSIST_ACCEL * clampf((lo - v_t) / lo + 0.25, 0.0, 1.0)
+		else:
+			# Brake on the marble's whole horizontal speed (it may not be moving along
+			# the spiral), so it drops into a tighter orbit and on to the hole.
+			var vh := Vector3(v.x, 0.0, v.z)
+			if vh.length() > hi:
+				m.apply_central_force(-vh.normalized() * minf(BRAKE_ACCEL, (vh.length() - hi) * 3.0) * m.mass)
+	elif v_t < nominal:
+		a = ASSIST_ACCEL * clampf((nominal - v_t) / nominal * 1.5 + 0.15, 0.0, 1.0)
 	elif v_t > hi:
 		a = -minf(BRAKE_ACCEL, (v_t - hi) * 3.0)
 	if a != 0.0:
