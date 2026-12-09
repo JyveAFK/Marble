@@ -370,7 +370,8 @@ func _funnel_spiralling(t: Tracker) -> bool:
 	if in_piece > float(f.circle_time) + FUNNEL_SPIRAL_GRACE:
 		return false
 	var v := t.marble.linear_velocity
-	return Vector2(v.x, v.z).length() > 0.6
+	# The wide dish is shallow, so marbles orbit in slowly: anything still rolling counts.
+	return Vector2(v.x, v.z).length() > JAM_SPEED
 
 
 ## Circling phase: hold the marble at orbit speed for its radius, so it laps the bowl
