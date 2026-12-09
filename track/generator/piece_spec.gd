@@ -83,7 +83,7 @@ func apply_transform(xf: Transform3D, heading_delta: float) -> void:
 				for g in part.triggers:
 					arr.append(xf * g)
 				part.triggers = arr
-			"ridges":
+			"ridges", "pinball":
 				var moved := []
 				for it in part.items:
 					moved.append(xf * it)

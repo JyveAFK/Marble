@@ -125,6 +125,18 @@ func _init() -> void:
 							angled = false
 	check(found > 0 and angled, "inner-curve ridges are angled along the track (%d curves with ridges)" % found)
 
+	# Pinball kicks never send a marble back up the board.
+	var kicks_ok := true
+	for style in ["bumpers", "kickers"]:
+		for ang in range(0, 360, 15):
+			var ang_r := deg_to_rad(float(ang))
+			var kpos := Vector3(cos(ang_r), 0.1, sin(ang_r)) * 0.5
+			var kbar := Vector3(cos(0.4), 0.0, sin(0.4))
+			var kd := PinballKicker.direction(style, Vector3.ZERO, kpos, Vector3.RIGHT, Vector3.UP, kbar)
+			if kd.x < 0.1 or absf(kd.y) > 0.01:
+				kicks_ok = false
+	check(kicks_ok, "pinball bumpers and kickers kick sideways or forward, never back")
+
 	# Race-place rules cover all eight places.
 	check(TrackFlow.PLACE_SPEED.size() == 8 and TrackFlow.PLACE_DRIFT.size() == 8 and TrackFlow.PLACE_DRIFT_STRAIGHT_ONLY.size() == 8,
 		"race-place speed and drift rules cover 8 places")
