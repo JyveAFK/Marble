@@ -6,15 +6,22 @@ extends CanvasLayer
 ## Race lengths in minutes (about), shown by route name.
 const LENGTHS := [1.0, 3.0, 5.0, 10.0]
 const LENGTH_NAMES := ["Very short route", "Short route", "Medium route", "Long route"]
+## End card stats for your marble: [key, icon, name].
+const END_STATS := [
+	["place", Glyph.Kind.TROPHY, "Place"], ["time", Glyph.Kind.CLOCK, "Time"],
+	["top_speed", Glyph.Kind.SPEED, "Top speed"], ["overtakes", Glyph.Kind.OVERTAKE, "Marbles passed"],
+	["overtaken", Glyph.Kind.OVERTAKEN, "Times passed"], ["spins", Glyph.Kind.SPIN, "Spins"],
+]
 ## Shown while the track is being built.
 const LOADING_IMAGE := "res://LuvDGodot.png"
 
 var race: Race
-var _setup: PanelContainer
+var _setup: Control
+var _picker: MarblePicker
+var _picked_label: Label
 var _options: OptionsMenu
 var _seed_edit: LineEdit
 var _length_opt: OptionButton
-var _pick_buttons: Array[Button] = []
 var _picked := 0
 var _standings: VBoxContainer
 var _standings_panel: PanelContainer
@@ -23,7 +30,14 @@ var _toast: Label
 var _toast_time := 0.0
 var _watch_bar: HBoxContainer
 var _watch_label: Label
-var _results: PanelContainer
+var _results: CenterContainer
+var _card: PanelContainer
+var _end_title: Label
+var _end_sub: Label
+var _score_label: Label
+var _total_label: Label
+var _stat_values := {}
+var _again_button: Button
 var _results_grid: GridContainer
 var _next_label: Label
 var _stop_button: Button
@@ -109,88 +123,83 @@ static func _swatch(c: Color, size := 16) -> ColorRect:
 # --- Setup ---------------------------------------------------------------------------------
 
 func _make_setup() -> void:
-	_setup = PanelContainer.new()
-	_setup.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	_setup.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_setup.grow_vertical = Control.GROW_DIRECTION_BOTH
+	# Full screen, in the title screen's style: the name, a card with the track settings,
+	# the eight 3D marbles to click on, and the start button.
+	var shade := ColorRect.new()
+	shade.color = Color(0.0, 0.0, 0.0, 0.88)
+	_setup = shade
+	_setup.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_setup)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 10)
-	_setup.add_child(box)
-	var title := _label(26)
-	title.text = "Marble Roller"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(title)
-	var row := HBoxContainer.new()
-	box.add_child(row)
-	var sl := Label.new()
-	sl.text = "Track seed"
-	row.add_child(sl)
+	var page := VBoxContainer.new()
+	page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	page.offset_left = 40
+	page.offset_right = -40
+	page.offset_top = 24
+	page.offset_bottom = -20
+	page.add_theme_constant_override("separation", 12)
+	_setup.add_child(page)
+	page.add_child(UiStyle.title(56))
+
+	var card_row := CenterContainer.new()
+	page.add_child(card_row)
+	var card := UiStyle.card()
+	card_row.add_child(card)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 14)
+	grid.add_theme_constant_override("v_separation", 10)
+	card.add_child(grid)
+	grid.add_child(UiStyle.label("Track seed", 20, UiStyle.INK_DIM))
+	var seed_row := HBoxContainer.new()
+	seed_row.add_theme_constant_override("separation", 8)
+	grid.add_child(seed_row)
 	_seed_edit = LineEdit.new()
-	_seed_edit.custom_minimum_size = Vector2(140, 0)
-	row.add_child(_seed_edit)
-	var rnd := Button.new()
-	rnd.text = "Random"
-	rnd.pressed.connect(func() -> void: _seed_edit.text = str(randi() % 1000000))
-	row.add_child(rnd)
+	_seed_edit.custom_minimum_size = Vector2(200, 44)
+	_seed_edit.add_theme_font_size_override("font_size", 20)
+	seed_row.add_child(_seed_edit)
+	seed_row.add_child(UiStyle.icon_button(Glyph.Kind.DICE, "Random seed", "", _random_seed))
+	grid.add_child(UiStyle.label("Route", 20, UiStyle.INK_DIM))
 	_length_opt = OptionButton.new()
+	_length_opt.custom_minimum_size = Vector2(0, 44)
+	_length_opt.add_theme_font_size_override("font_size", 20)
 	for label in LENGTH_NAMES:
 		_length_opt.add_item(label)
-	box.add_child(_length_opt)
-	var pl := Label.new()
-	pl.text = "Pick your marble"
-	box.add_child(pl)
-	var grid := GridContainer.new()
-	grid.columns = 4
-	box.add_child(grid)
-	for i in 8:
-		var b := Button.new()
-		b.toggle_mode = true
-		b.custom_minimum_size = Vector2(96, 44)
-		b.text = "%d %s" % [i + 1, Marble.NAMES[i]]
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Marble.COLORS[i]
-		sb.set_corner_radius_all(22)
-		var sp := sb.duplicate() as StyleBoxFlat
-		sp.border_color = Color.WHITE
-		sp.set_border_width_all(4)
-		b.add_theme_stylebox_override("normal", sb)
-		b.add_theme_stylebox_override("hover", sb)
-		b.add_theme_stylebox_override("pressed", sp)
-		b.add_theme_stylebox_override("hover_pressed", sp)
-		b.add_theme_color_override("font_color", Color.WHITE)
-		b.add_theme_color_override("font_pressed_color", Color.WHITE)
-		b.add_theme_color_override("font_outline_color", Color.BLACK)
-		b.add_theme_constant_override("outline_size", 4)
-		b.pressed.connect(_pick.bind(i))
-		grid.add_child(b)
-		_pick_buttons.append(b)
-	var go := Button.new()
-	go.text = "Start race"
-	go.custom_minimum_size = Vector2(0, 48)
-	go.pressed.connect(_on_start)
-	box.add_child(go)
-	var row2 := HBoxContainer.new()
-	row2.add_theme_constant_override("separation", 8)
-	box.add_child(row2)
-	var opts := Button.new()
-	opts.text = "Options"
-	opts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	opts.pressed.connect(_show_options)
-	row2.add_child(opts)
-	var back := Button.new()
-	back.text = "Title screen"
-	back.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	back.pressed.connect(func() -> void: race.go_to_title())
-	row2.add_child(back)
-	var dbg := Button.new()
-	dbg.text = "Track debug screen"
-	dbg.pressed.connect(func() -> void: get_tree().change_scene_to_file("res://ui/track_debug.tscn"))
-	box.add_child(dbg)
+	grid.add_child(_length_opt)
+
+	var pl := UiStyle.label("Pick your marble", 22)
+	pl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	page.add_child(pl)
+	_picker = MarblePicker.new()
+	_picker.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_picker.custom_minimum_size = Vector2(640, 200)
+	_picker.picked.connect(_pick)
+	page.add_child(_picker)
+	_picked_label = UiStyle.label("", 22)
+	_picked_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	page.add_child(_picked_label)
+
+	var start_row := CenterContainer.new()
+	page.add_child(start_row)
+	var go := UiStyle.text_button("Start race", _on_start, true, 26, 60.0)
+	go.custom_minimum_size.x = 360
+	start_row.add_child(go)
+	var buttons := HBoxContainer.new()
+	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	buttons.add_theme_constant_override("separation", 14)
+	page.add_child(buttons)
+	buttons.add_child(UiStyle.icon_button(Glyph.Kind.GEAR, "Options", "Options", _show_options))
+	buttons.add_child(UiStyle.icon_button(Glyph.Kind.HOME, "Title screen", "Title", func() -> void: race.go_to_title()))
+	var dbg := UiStyle.text_button("Track debug", func() -> void: get_tree().change_scene_to_file("res://ui/track_debug.tscn"), false, 14, 36.0)
+	dbg.size_flags_vertical = Control.SIZE_SHRINK_END
+	buttons.add_child(dbg)
 	_options = OptionsMenu.new()
 	_options.visible = false
 	_options.closed.connect(_hide_options)
 	add_child(_options)
+
+
+func _random_seed() -> void:
+	_seed_edit.text = str(randi() % 1000000)
 
 
 func _show_options() -> void:
@@ -205,8 +214,10 @@ func _hide_options() -> void:
 
 func _pick(i: int) -> void:
 	_picked = i
-	for k in _pick_buttons.size():
-		_pick_buttons[k].set_pressed_no_signal(k == i)
+	_picker.select(i)
+	_picked_label.text = "%d %s  (%s %s)" % [i + 1, Marble.NAMES[i], Marble.LOOKS[i][1], Marble.LOOKS[i][0]]
+	_picked_label.add_theme_color_override("font_color", (Marble.COLORS[i] as Color).lightened(0.3))
+	GameSettings.set_option("marble", i)
 
 
 func show_setup() -> void:
@@ -389,38 +400,101 @@ func _refresh_standings() -> void:
 # --- Results -------------------------------------------------------------------------------
 
 func _make_results() -> void:
-	_results = PanelContainer.new()
-	_results.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	_results.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_results.grow_vertical = Control.GROW_DIRECTION_BOTH
+	# The end card, in the style of the finish cards in Downhill Surf and Solar Punk Glider:
+	# your result and score up top, your marble's stats, the standings, and round icon
+	# buttons (race again, next seed, random seed, pick a marble, title).
+	_results = CenterContainer.new()
+	_results.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_results.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_results)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 8)
-	_results.add_child(box)
-	var title := _label(26)
-	title.text = "Results"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(title)
+	_card = UiStyle.card()
+	_card.custom_minimum_size = Vector2(560, 0)
+	_results.add_child(_card)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	_card.add_child(v)
+	_end_title = UiStyle.label("", 34)
+	_end_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(_end_title)
+	_end_sub = UiStyle.label("", 16, UiStyle.INK_DIM)
+	_end_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(_end_sub)
+	_score_label = UiStyle.label("", 40, UiStyle.ACCENT)
+	_score_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(_score_label)
+	_total_label = UiStyle.label("", 18, UiStyle.INK_DIM)
+	_total_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(_total_label)
+	v.add_child(HSeparator.new())
+	var stats_center := CenterContainer.new()
+	v.add_child(stats_center)
+	var stats := GridContainer.new()
+	stats.columns = 3
+	stats.add_theme_constant_override("h_separation", 26)
+	stats.add_theme_constant_override("v_separation", 8)
+	stats_center.add_child(stats)
+	for st: Array in END_STATS:
+		var tile := VBoxContainer.new()
+		tile.custom_minimum_size = Vector2(140, 0)
+		tile.add_theme_constant_override("separation", 0)
+		var g := Glyph.make(st[1], 30.0)
+		g.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		tile.add_child(g)
+		var value := UiStyle.label("", 24)
+		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		tile.add_child(value)
+		var name_l := UiStyle.label(st[2], 13, UiStyle.INK_DIM)
+		name_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		tile.add_child(name_l)
+		stats.add_child(tile)
+		_stat_values[st[0]] = value
+	v.add_child(HSeparator.new())
+	var table_center := CenterContainer.new()
+	v.add_child(table_center)
 	_results_grid = GridContainer.new()
-	_results_grid.columns = 5
+	_results_grid.columns = 6
 	_results_grid.add_theme_constant_override("h_separation", 14)
-	box.add_child(_results_grid)
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	box.add_child(row)
-	_next_label = _label(20)
+	_results_grid.add_theme_constant_override("v_separation", 2)
+	table_center.add_child(_results_grid)
+	_next_label = UiStyle.label("", 16, UiStyle.INK_DIM)
 	_next_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(_next_label)
-	row.add_child(_button("Next race now", func() -> void: race.next_race()))
-	row.add_child(_button("Select different marble", _change_marble))
-	_stop_button = _button("Stay here", func() -> void:
-		race.stop_countdown()
-		_stop_button.visible = false)
-	row.add_child(_stop_button)
-	row.add_child(_button("Hide", func() -> void: _results.visible = false))
+	v.add_child(_next_label)
+	var buttons := HBoxContainer.new()
+	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	buttons.add_theme_constant_override("separation", 10)
+	v.add_child(buttons)
+	_again_button = UiStyle.icon_button(Glyph.Kind.REPLAY, "Race this track again (R)", "Again", _race_again, true)
+	buttons.add_child(_again_button)
+	buttons.add_child(UiStyle.icon_button(Glyph.Kind.NEXT, "Next track (seed + 1)", "Next", func() -> void: race.next_race()))
+	buttons.add_child(UiStyle.icon_button(Glyph.Kind.DICE, "A random new track (N)", "Random", _random_race))
+	buttons.add_child(UiStyle.icon_button(Glyph.Kind.MARBLE, "Pick a different marble", "Marble", _change_marble))
+	buttons.add_child(UiStyle.icon_button(Glyph.Kind.HOME, "Back to the title screen", "Title", func() -> void: race.go_to_title()))
+	var small := HBoxContainer.new()
+	small.alignment = BoxContainer.ALIGNMENT_CENTER
+	small.add_theme_constant_override("separation", 10)
+	v.add_child(small)
+	_stop_button = UiStyle.text_button("Stay here", _stay_here, false, 15, 34.0)
+	small.add_child(_stop_button)
+	small.add_child(UiStyle.text_button("Hide card (H)", func() -> void: _results.visible = false, false, 15, 34.0))
 
 
-## Setup panel with the next seed ready, so the player can switch marble and carry on.
+func _stay_here() -> void:
+	race.stop_countdown()
+	_stop_button.visible = false
+
+
+func _race_again() -> void:
+	race.stop_countdown()
+	race.start_race()
+
+
+func _random_race() -> void:
+	race.stop_countdown()
+	race.config.track_seed = randi() % 1000000
+	race.start_race()
+
+
+## Setup page with the next seed ready, so the player can switch marble and carry on.
 func _change_marble() -> void:
 	race.stop_countdown()
 	race.config.track_seed += 1
@@ -429,28 +503,57 @@ func _change_marble() -> void:
 
 func show_results(rows: Array) -> void:
 	_stop_button.visible = race.next_countdown > 0.0
-	for c in _results_grid.get_children():
-		c.queue_free()
-	for h in ["", "", "Marble", "Time", "Points"]:
-		var l := _label(16)
-		l.text = h
-		_results_grid.add_child(l)
-	for r in rows:
-		var pl := _label(18)
-		pl.text = _ordinal(r.place)
-		_results_grid.add_child(pl)
-		_results_grid.add_child(_swatch(r.color, 18))
-		var nl := _label(18)
-		nl.text = r.name + ("  (you)" if r.player else "")
-		_results_grid.add_child(nl)
-		var tl := _label(18)
-		var t: float = r.time
-		tl.text = ("%.1fs" % t) if t >= 0.0 else "still rolling"
-		_results_grid.add_child(tl)
-		var ptl := _label(18)
-		ptl.text = str(r.points)
-		_results_grid.add_child(ptl)
+	var mine: Dictionary = {}
+	for r: Dictionary in rows:
+		if r.player:
+			mine = r
+	var c: Color = mine.get("color", UiStyle.ACCENT)
+	_card.add_theme_stylebox_override("panel", UiStyle.card_box(c))
+	var place: int = mine.get("place", 0)
+	var finished: bool = float(mine.get("time", -1.0)) >= 0.0
+	if place == 1 and finished:
+		_end_title.text = "%s wins!" % mine.name
+	elif finished:
+		_end_title.text = "%s finished %s" % [mine.name, _ordinal(place)]
+	else:
+		_end_title.text = "%s is still rolling" % mine.get("name", "")
+	_end_title.add_theme_color_override("font_color", c.lightened(0.35))
+	var winner: Dictionary = rows[0] if not rows.is_empty() else {}
+	_end_sub.text = "Seed %d   %s   Winner %s %.1fs" % [race.config.track_seed,
+			LENGTH_NAMES[maxi(0, LENGTHS.find(race.config.length_minutes))],
+			winner.get("name", "-"), float(winner.get("time", 0.0))]
+	var pts: int = mine.get("points", 0)
+	_score_label.text = "Score +%d" % pts
+	_total_label.text = "Total %d after %d race%s" % [race.session_points, race.races_run, "" if race.races_run == 1 else "s"] + \
+			("   (too late for points)" if finished and pts == 0 else "")
+	var t: float = mine.get("time", -1.0)
+	_stat_values.time.text = ("%.1fs" % t) if t >= 0.0 else "-"
+	_stat_values.place.text = _ordinal(place) if place > 0 else "-"
+	_stat_values.top_speed.text = "%d km/h" % roundi(float(mine.get("max_speed", 0.0)) * 3.6)
+	_stat_values.overtakes.text = str(mine.get("overtakes", 0))
+	_stat_values.overtaken.text = str(mine.get("overtaken", 0))
+	_stat_values.spins.text = str(mine.get("spins", 0))
+	for child in _results_grid.get_children():
+		child.queue_free()
+	for h: String in ["", "", "Marble", "Time", "Points", "Passed"]:
+		_results_grid.add_child(UiStyle.label(h, 13, UiStyle.INK_DIM))
+	for r: Dictionary in rows:
+		var col := UiStyle.ACCENT if r.player else UiStyle.INK
+		_results_grid.add_child(UiStyle.label(_ordinal(r.place), 16, col))
+		var sw := _swatch(r.color, 14)
+		sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		_results_grid.add_child(sw)
+		_results_grid.add_child(UiStyle.label(r.name + ("  (you)" if r.player else ""), 16, col))
+		var rt: float = r.time
+		_results_grid.add_child(UiStyle.label(("%.1fs" % rt) if rt >= 0.0 else "rolling", 16, col))
+		_results_grid.add_child(UiStyle.label(str(r.points), 16, col))
+		_results_grid.add_child(UiStyle.label(str(r.overtakes), 16, col))
 	_results.visible = true
+	_again_button.grab_focus.call_deferred()
+
+
+func toggle_results() -> void:
+	_results.visible = not _results.visible
 
 
 func refresh_results(rows: Array) -> void:

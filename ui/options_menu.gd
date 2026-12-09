@@ -15,6 +15,7 @@ func _init() -> void:
 	grow_horizontal = Control.GROW_DIRECTION_BOTH
 	grow_vertical = Control.GROW_DIRECTION_BOTH
 	custom_minimum_size = Vector2(460, 0)
+	add_theme_stylebox_override("panel", UiStyle.card_box())
 
 
 func _ready() -> void:
@@ -69,18 +70,14 @@ func _ready() -> void:
 	_row_label(grid, "Invert drag")
 	grid.add_child(_check(GameSettings.invert_drag, "invert_drag"))
 
-	var back := Button.new()
-	back.text = "Back"
-	back.custom_minimum_size = Vector2(0, 44)
-	back.pressed.connect(func() -> void: closed.emit())
-	box.add_child(back)
+	box.add_child(UiStyle.text_button("Back", func() -> void: closed.emit(), true, 22, 48.0))
 
 
 func _heading(box: VBoxContainer, text: String) -> void:
 	var l := Label.new()
 	l.text = text
 	l.add_theme_font_size_override("font_size", 20)
-	l.add_theme_color_override("font_color", Color("ffd23f"))
+	l.add_theme_color_override("font_color", UiStyle.ACCENT)
 	box.add_child(l)
 
 

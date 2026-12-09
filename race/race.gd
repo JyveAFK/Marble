@@ -9,12 +9,14 @@ extends Node3D
 ## race (seed + 1) starts after a 5 second countdown unless the player picks another marble.
 ##
 ## Keys: 1-8 watch a marble, Tab / Shift+Tab next / previous, Space your marble,
-## O overview, R race again, Esc back to the race setup (Esc again: title screen).
+## O overview, R race again, N random new track and H hide/show the end card (after a
+## race), Esc back to the race setup (Esc again: title screen).
 ##
 ## Command line (after --): --seed=N --length=M --marble=1..8 --autostart
 ## --report (print results and measured speeds, wait for every marble, then quit;
 ## exit code 1 if a marble didn't finish or there were more than --max_resets=4 resets)
-## --shot=path.png --shot_at=seconds (screenshot during the race, then quit)
+## --shot=path.png --shot_at=seconds (screenshot during the race, then quit; with
+## --shot_results the shot is of the end card instead; without --autostart, of the setup)
 ## --timescale=N (run N times faster, for checking long races)
 
 signal race_done(report: Dictionary)
@@ -53,6 +55,9 @@ var end_time := -1.0
 ## Seconds until the next race starts on its own (seed + 1); < 0 when not counting.
 var next_countdown := -1.0
 var report_mode := false
+## Your score this session: points your marble won, over races_run races.
+var session_points := 0
+var races_run := 0
 var _cli := {}
 var _shot_done := false
 var _build_id := 0
@@ -68,6 +73,7 @@ func _ready() -> void:
 		config.track_seed = RaceConfig.seed_from_text(_cli.seed)
 	if _cli.has("length"):
 		config.length_minutes = float(_cli.length)
+	config.player_marble = GameSettings.marble
 	if _cli.has("marble"):
 		config.player_marble = clampi(int(_cli.marble) - 1, 0, 7)
 	report_mode = _cli.has("report")
@@ -184,7 +190,7 @@ func _physics_process(delta: float) -> void:
 				var tail_over := race_time > maxf(first_finish, 0.0) + FINISH_WINDOW + REPORT_TAIL
 				if finish_order.size() == marbles.size() or tail_over:
 					_finish_report()
-	if _cli.has("shot") and not _shot_done and state >= State.RACING and race_time >= float(_cli.get("shot_at", "5")):
+	if _cli.has("shot") and not _cli.has("shot_results") and not _shot_done and state >= State.RACING and race_time >= float(_cli.get("shot_at", "5")):
 		_shot_done = true
 		_take_shot()
 
@@ -247,10 +253,15 @@ func _on_finish_line(body: Node3D) -> void:
 func _end_race() -> void:
 	state = State.FINISHED
 	end_time = race_time
+	races_run += 1
+	session_points += int(points.get(config.player_marble, 0))
 	if not report_mode:
 		next_countdown = NEXT_RACE_DELAY
 	hud.show_results(results())
 	audio.results()
+	if _cli.has("shot_results") and not _shot_done:
+		_shot_done = true
+		_take_shot()
 	if not report_mode and _cli.has("quit"):
 		get_tree().quit()
 
@@ -264,7 +275,8 @@ func results() -> Array:
 		var i := t.marble.index
 		rows.append({"place": place, "index": i, "name": t.marble.marble_name, "color": t.marble.color,
 			"time": finish_times.get(i, -1.0), "points": points.get(i, 0), "resets": t.resets,
-			"player": i == config.player_marble})
+			"player": i == config.player_marble, "max_speed": t.max_speed, "overtakes": t.overtakes,
+			"overtaken": t.overtaken, "spins": t.spins()})
 	return rows
 
 
@@ -308,8 +320,9 @@ static func print_report(r: Dictionary) -> void:
 		r.seed, r.minutes, r.target, r.estimate, r.first])
 	for row in r.results:
 		var t: float = row.time
-		print("  %d. %-7s %s  %2d pts  %d resets" % [row.place, row.name,
-			("%6.1fs" % t) if t >= 0.0 else "   DNF ", row.points, row.resets])
+		print("  %d. %-7s %s  %2d pts  %d resets  top %.1f m/s  passed %d  passed by %d  %d spins" % [row.place, row.name,
+			("%6.1fs" % t) if t >= 0.0 else "   DNF ", row.points, row.resets, row.max_speed, row.overtakes,
+			row.overtaken, row.spins])
 	for k in r.speeds:
 		var v: Array = r.speeds[k]
 		print("  speed %-18s %.2f m/s (nominal %.2f)" % [k, v[0] / maxf(v[1], 0.001), TrackFlow.nominal_speed(k)])
@@ -346,7 +359,14 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif k == KEY_O:
 		cam.toggle_overview()
 	elif k == KEY_R and state >= State.COUNTDOWN:
+		next_countdown = -1.0
 		start_race()
+	elif k == KEY_N and state == State.FINISHED:
+		next_countdown = -1.0
+		config.track_seed = randi() % 1000000
+		start_race()
+	elif k == KEY_H and state == State.FINISHED:
+		hud.toggle_results()
 
 
 ## Leaves the race (if one is on) and shows the setup panel.
