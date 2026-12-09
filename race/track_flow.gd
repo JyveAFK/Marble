@@ -54,7 +54,8 @@ const DRAIN_ORBIT := 0.8
 ## Race-place rules, to shake the order up (index 0 = the leader, 7 = last):
 ## SPEED scales the speed the marble is pushed up to and braked above; DRIFT is a gentle
 ## sideways push (+1 right, -1 left, 0 none), only on straight stretches where
-## DRIFT_STRAIGHT_ONLY says so. Places are re-ranked every tick.
+## DRIFT_STRAIGHT_ONLY says so. The place these rules use is refreshed every
+## rule_interval seconds (Race.place_rules_interval, 1 s by default).
 const PLACE_SPEED := [0.94, 1.0, 1.0, 1.06, 1.0, 1.02, 1.04, 1.06]
 const PLACE_DRIFT := [0, 1, -1, 0, 1, -1, 0, 1]
 const PLACE_DRIFT_STRAIGHT_ONLY := [false, true, false, false, true, false, false, false]
@@ -111,6 +112,8 @@ class Tracker:
 	var slow_time := 0.0
 	## Race place, 0 = leading (finished marbles rank ahead of everyone still racing).
 	var place := 0
+	## The place the race-place rules use: place, refreshed only every rule_interval.
+	var rule_place := 0
 	## True while close behind another marble (see SLIPSTREAM_BOOST).
 	var slipstream := false
 	var steer_piece := -1
@@ -147,6 +150,9 @@ var _funnels := {}
 ## only counts once the marble behind gets OVERTAKE_MARGIN metres clear in front, so two
 ## marbles jostling side by side don't rack up passes.
 var _pair_ahead := {}
+## Seconds between refreshes of the place the race-place rules use (Race.place_rules_interval).
+var rule_interval := 1.0
+var _next_rule_time := -1.0
 const OVERTAKE_MARGIN := 0.5
 
 
@@ -188,6 +194,10 @@ func update(delta: float, active: bool) -> void:
 		_locate(t)
 	if active:
 		_rank()
+		if time >= _next_rule_time:
+			_next_rule_time = time + rule_interval
+			for t in trackers:
+				t.rule_place = t.place
 		_track_stats(delta)
 	for t in trackers:
 		if not active:
@@ -538,21 +548,21 @@ func _steer_to_gap(t: Tracker, piece: TrackPiece) -> void:
 
 
 func _place_speed(t: Tracker) -> float:
-	var k := float(PLACE_SPEED[t.place]) if t.place < PLACE_SPEED.size() else 1.0
+	var k := float(PLACE_SPEED[t.rule_place]) if t.rule_place < PLACE_SPEED.size() else 1.0
 	return k * t.marble.speed_factor() * (SLIPSTREAM_BOOST if t.slipstream else 1.0)
 
 
 ## Sideways drift by race place. Never in the funnel or a T-piece (where marbles are
 ## being steered to their route).
 func _drift(t: Tracker, piece: TrackPiece) -> void:
-	if t.place >= PLACE_DRIFT.size():
+	if t.rule_place >= PLACE_DRIFT.size():
 		return
-	var dir := float(PLACE_DRIFT[t.place])
+	var dir := float(PLACE_DRIFT[t.rule_place])
 	if dir == 0.0 or _funnels.has(t.piece):
 		return
 	if paths[t.piece].size() > 1 and t.s <= float(piece.params.get("trough_len", 6.5)) + 0.4:
 		return
-	if PLACE_DRIFT_STRAIGHT_ONLY[t.place] and not _on_straight(t):
+	if PLACE_DRIFT_STRAIGHT_ONLY[t.rule_place] and not _on_straight(t):
 		return
 	var r := t.right
 	r.y = 0.0

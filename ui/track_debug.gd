@@ -7,6 +7,13 @@ extends Node3D
 
 const LENGTHS := [1.0, 3.0, 5.0, 10.0]
 
+## Track look to preview (inspector only; see TrackStyle). Empty = plain plastic.
+@export var track_style: TrackStyle:
+	set(v):
+		track_style = v
+		if builder != null:
+			builder.style = v
+
 var config := RaceConfig.make(1, 3.0)
 var builder: TrackBuilder
 var cam: DebugCamera
@@ -40,6 +47,7 @@ func _make_world() -> void:
 	# WorldEnvironment and Sun are nodes in track_debug.tscn (shared world/default_environment.tres).
 	builder = TrackBuilder.new()
 	builder.name = "Track"
+	builder.style = track_style
 	add_child(builder)
 	cam = DebugCamera.new()
 	cam.name = "DebugCamera"
@@ -58,7 +66,7 @@ func _make_ui() -> void:
 	var box := VBoxContainer.new()
 	_panel.add_child(box)
 	var title := Label.new()
-	title.text = UiStyle.GAME_NAME + " - track debug"
+	title.text = UiStyle.GAME_NAME + " - track overview"
 	box.add_child(title)
 	var row := HBoxContainer.new()
 	box.add_child(row)

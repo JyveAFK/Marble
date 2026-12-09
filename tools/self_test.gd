@@ -190,6 +190,51 @@ func _init() -> void:
 					loops_ok = false
 	check(loops_ok, "spirals loop at most twice, never stack, and open into an obstacle")
 
+	# Peg boards get one round bumper against each side wall, at different heights.
+	var peg_ok := true
+	for i in 20:
+		var spec := ObstacleBuilder.build("peg_board", rng)
+		var bumps: Array = []
+		for part in spec.parts:
+			if part.type == "pinball":
+				bumps = part.items
+		if bumps.size() != 2:
+			peg_ok = false
+			continue
+		var a: Transform3D = bumps[0]
+		var b: Transform3D = bumps[1]
+		var sa := _nearest_s(spec.path, a.origin)
+		var sb := _nearest_s(spec.path, b.origin)
+		var fa := spec.path.xform_at(sa)
+		var la := (a.origin - fa.origin).dot(fa.basis.z)
+		var lb := (b.origin - spec.path.xform_at(sb).origin).dot(spec.path.xform_at(sb).basis.z)
+		if la * lb >= 0.0 or absf(sa - sb) < 1.0:
+			peg_ok = false
+	check(peg_ok, "peg boards have a staggered bumper on each side wall")
+
+	# Merging leaves at most one plain mesh per material in a piece.
+	var merged_ok := true
+	for k in ["peg_board", "diverter_board", "funnel", "crossover_3way"]:
+		var piece := PieceBuilder.build(ObstacleBuilder.build(k, rng), 0)
+		var seen := {}
+		for c in piece.get_children():
+			var mi := c as MeshInstance3D
+			if mi == null or mi.material_override == null:
+				continue
+			if seen.has(mi.material_override):
+				merged_ok = false
+			seen[mi.material_override] = true
+		piece.free()
+	check(merged_ok, "each piece has one merged mesh per material")
+
+	# The track style defaults to today's plain plastic, and items never get the pattern.
+	var ts := TrackStyle.new()
+	ts.pattern = TrackStyle.Pattern.STRIPES
+	var tm := ts.material_for("track", 3, 1)
+	check(is_equal_approx(float(tm.get_shader_parameter("roughness")), TrackMaterials.get_material("track").roughness)
+		and int(ts.material_for("peg", 0, 1).get_shader_parameter("pattern")) == 0
+		and int(tm.get_shader_parameter("pattern")) == 2, "track style: plastic default, patterns skip items")
+
 	# Race-place rules cover all eight places.
 	var stats_ok := Marble.STATS.size() == 8
 	for row: Array in Marble.STATS:

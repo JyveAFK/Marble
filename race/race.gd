@@ -8,7 +8,7 @@ extends Node3D
 ## Marbles start in random lanes. When the window closes the results show, and the next
 ## race (seed + 1) starts after a 10 second countdown unless the player picks another marble.
 ##
-## Keys: 1-8 watch a marble, Tab / Shift+Tab next / previous, Space your marble,
+## Keys: 1-8 watch a marble, Tab / Shift+Tab, Left / Right or A / D next / previous, Space your marble,
 ## O overview, R race again, N random new track and H hide/show the end card (after a
 ## race), Esc back to the race setup (Esc again: title screen).
 ##
@@ -25,14 +25,20 @@ signal race_done(report: Dictionary)
 
 enum State { SETUP, BUILDING, COUNTDOWN, RACING, FINISHED }
 
-const FINISH_WINDOW := 10.0
-const COUNTDOWN_TIME := 3.0
+## Seconds after the first marble crosses the line in which marbles still score.
+@export var finish_window := 10.0
+## Start countdown, seconds.
+@export var countdown_time := 3.0
 ## Placeholder points for places 1-8 inside the finish window.
 const POINTS := [10, 8, 6, 5, 4, 3, 2, 1]
 ## With --report, how long to keep going after the window for stragglers.
 const REPORT_TAIL := 120.0
 ## After the results show, the next race (seed + 1) starts after this many seconds.
-const NEXT_RACE_DELAY := 10.0
+@export var next_race_delay := 10.0
+## How often (seconds) the race-place rules (TrackFlow.PLACE_*: who runs faster, slower
+## or drifts) re-check each marble's place, so two marbles side by side don't swap rules
+## every tick. The standings on screen stay live.
+@export var place_rules_interval := 1.0
 const TITLE_SCENE := "res://ui/title.tscn"
 
 @onready var builder: TrackBuilder = $Track
@@ -134,13 +140,14 @@ func start_race() -> void:
 		return
 	_spawn_marbles()
 	flow = TrackFlow.new(builder.pieces, marbles, config.track_seed)
+	flow.rule_interval = place_rules_interval
 	flow.marble_reset.connect(_on_marble_reset)
 	audio.attach(marbles, builder.pieces)
 	cam.setup(flow, layout.bounds())
 	watch(config.player_marble)
 	var finish: TrackPiece = builder.pieces[builder.pieces.size() - 1]
 	(finish.get_node("FinishLine") as Area3D).body_entered.connect(_on_finish_line)
-	countdown = COUNTDOWN_TIME
+	countdown = countdown_time
 	state = State.COUNTDOWN
 	audio.music_ducked()
 	audio.countdown_tick()
@@ -192,12 +199,12 @@ func _physics_process(delta: float) -> void:
 			race_time += delta
 			flow.update(delta, true)
 			if state == State.RACING:
-				var window_over := first_finish >= 0.0 and race_time >= first_finish + FINISH_WINDOW
+				var window_over := first_finish >= 0.0 and race_time >= first_finish + finish_window
 				var timed_out := race_time > layout.target_time * 3.0 + 60.0
 				if window_over or timed_out:
 					_end_race()
 			elif report_mode:
-				var tail_over := race_time > maxf(first_finish, 0.0) + FINISH_WINDOW + REPORT_TAIL
+				var tail_over := race_time > maxf(first_finish, 0.0) + finish_window + REPORT_TAIL
 				if finish_order.size() == marbles.size() or tail_over:
 					_finish_report()
 	if _cli.has("shot") and not _cli.has("shot_results") and not _shot_done and state >= State.RACING and race_time >= float(_cli.get("shot_at", "5")):
@@ -251,7 +258,7 @@ func _on_finish_line(body: Node3D) -> void:
 	finish_times[m.index] = race_time
 	if first_finish < 0.0:
 		first_finish = race_time
-	var in_window := race_time <= first_finish + FINISH_WINDOW
+	var in_window := race_time <= first_finish + finish_window
 	points[m.index] = POINTS[finish_order.size()] if in_window else 0
 	finish_order.append(m.index)
 	hud.on_finished(m, finish_order.size(), race_time, points[m.index])
@@ -266,7 +273,7 @@ func _end_race() -> void:
 	races_run += 1
 	session_points += int(points.get(config.player_marble, 0))
 	if not report_mode:
-		next_countdown = NEXT_RACE_DELAY
+		next_countdown = next_race_delay
 	hud.show_results(results())
 	audio.results()
 	if _cli.has("shot_results") and not _shot_done:
@@ -364,6 +371,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		watch(k - KEY_1)
 	elif k == KEY_TAB:
 		watch(watched + (-1 if event.shift_pressed else 1))
+	elif k == KEY_LEFT or k == KEY_A:
+		watch(watched - 1)
+	elif k == KEY_RIGHT or k == KEY_D:
+		watch(watched + 1)
 	elif k == KEY_SPACE:
 		watch(config.player_marble)
 	elif k == KEY_O:

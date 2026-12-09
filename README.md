@@ -26,7 +26,7 @@ distance, drag speed and invert. Everything saves as it changes
   Short, Medium or Long: about 1, 3, 5 or 10 minutes), click your marble (the
   eight marbles turn in 3D; arrow keys work too) and press **Start race**. The
   marble you pick is remembered (also from the title screen).
-- The camera follows your marble. **<** / **>** (or Tab / Shift+Tab, or keys
+- The camera follows your marble. **<** / **>** (or Left / Right, A / D, Tab / Shift+Tab, or keys
   1-8) watch another marble, **Mine** (Space) goes back to yours, **Overview**
   (O) shows the whole track. R races the same track again. Drag with any mouse
   button (or a finger) to orbit the camera, scroll to zoom, double click to reset.
@@ -38,14 +38,14 @@ distance, drag speed and invert. Everything saves as it changes
   your marble's stats (place, time, top speed, marbles passed, times passed, spins
   worked out from distance rolled), the standings, and icon buttons: **Again**
   (same track), **Next** (seed + 1), **Random** (dice), **Marble** (pick another)
-  and **Title**. The next race (seed + 1) starts on its own after 5 seconds
+  and **Title**. The next race (seed + 1) starts on its own after 10 seconds
   unless you press **Stay here**. H hides the card, N starts a random track.
 - Marbles start in random lanes each race.
 - Esc leaves the race and goes back to the setup; Esc again (or **Title
   screen**) goes back to the title.
 - Race command-line options given to the title scene go straight on to the race.
 
-**Track debug screen** (button on the setup panel, or open
+**Track overview** (button on the setup page, or open
 `ui/track_debug.tscn`) is the M1 inspection screen:
 
 - Type a seed (numbers or any text) or press **Random**, pick a race length
@@ -57,6 +57,29 @@ distance, drag speed and invert. Everything saves as it changes
   `H` hides the panel, `F3` hides the FPS/seed overlay.
 - The **Whole track / Piece** menu shows a single obstacle on its own, so each
   piece type can be inspected (it's shaped by the current seed).
+
+**Inspector tweaks.** Select the `Race` root in `race/race.tscn` to change
+`finish_window` (10 s), `countdown_time` (3 s), `next_race_delay` (10 s) and
+`place_rules_interval` (1 s: how often the place used by the race-place rules is
+refreshed, so marbles don't flip between two places' rules every tick; standings,
+HUD and passing stats stay live, slipstream stays per tick).
+
+**Track style (inspector only for now).** Select the `Track` node in
+`race/race.tscn` (or the root of `ui/track_debug.tscn`) and give **Style** a new
+`TrackStyle`: finish (Plastic, Glossy, Metallic, Matte or Custom metallic /
+roughness / specular), pattern (None, Streaks, Stripes, Bands; items such as pegs
+and bumpers take the finish only), streak scale / strength / colour, band spacing,
+per-section variation, and **Randomise from seed** (with a seed offset to flick
+through looks). Edits apply at once, also from the remote inspector while the game
+runs. Empty (the default) keeps the plain plastic look. One shared shader:
+`track/track.gdshader`.
+
+**Performance.** Each piece's plain meshes are merged into one mesh per material
+(`PieceBuilder.merge_meshes`); pegs and ridges are MultiMeshes. Marbles cast no
+real shadow: a soft blob on the floor under each one stands in (they still get
+lighting and specular). Sun shadows reach 35 m on Medium and 55 m on High, fade
+out over the last quarter, blend their splits and use soft filtering; web and
+mobile get a 4096 shadow atlas.
 
 Lighting: both scenes have a `WorldEnvironment` and a `Sun` (DirectionalLight3D)
 node you can select and tweak in the editor. They share
@@ -128,8 +151,9 @@ replaces them with measured values.
   lane. Route i drops i steps first and the rest at the end, so crossing routes
   are always a step apart in height and all merge at the same height. Every
   route keeps descending.
-- **Peg boards** come standard, long, wide or long and wide; **diverter boards**
-  hold 1 to 5 diverters.
+- **Peg boards** come standard, long, wide or long and wide, with one round
+  bumper against each side wall (staggered, one higher up than the other) that
+  kicks marbles back in towards the middle; **diverter boards** hold 1 to 5 diverters.
 - **Funnel**: marbles enter tangentially, spiral down a cone (the centerline is
   a constant-grade log spiral), drop through the centre hole into a catch
   chute below and leave in a seeded direction.
