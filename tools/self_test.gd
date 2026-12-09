@@ -42,6 +42,15 @@ func _init() -> void:
 	gap.pieces[5].translate(Vector3(0, 0, 0.05))
 	check(_has(TrackValidator.validate(gap), "entry"), "a 5 cm gap between pieces fails the connector check")
 
+	# Funnel bowls must move with their piece (the rim sits at the entry chute's height).
+	var bowl_ok := true
+	for seed in range(1, 40):
+		for piece in TrackGenerator.generate_seed(seed, 3.0).pieces:
+			for part in piece.parts:
+				if part.type == "funnel" and absf(part.rim_y - part.center.y) > 1e-3:
+					bowl_ok = false
+	check(bowl_ok, "funnel bowls sit at their entry chute's height after placement")
+
 	# Route switch sequences.
 	var sw := RouteSwitch.new()
 	var seq := []

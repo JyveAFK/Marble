@@ -74,6 +74,8 @@ func apply_transform(xf: Transform3D, heading_delta: float) -> void:
 				part.items = items
 			"funnel":
 				part.center = xf * part.center
+				# Rotation is only ever about Y, so heights just shift by the origin.
+				part.rim_y += xf.origin.y
 				part.gap_from += heading_delta
 				part.gap_to += heading_delta
 			"switch":

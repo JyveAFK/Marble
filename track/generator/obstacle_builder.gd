@@ -7,6 +7,9 @@ const KINDS := ["peg_board", "diverter_board", "funnel", "wavy_channel",
 	"toggle_alternating", "toggle_one_off", "crossover", "crossover_3way"]
 
 const HW := TrackConst.CHANNEL_HALF_WIDTH
+## Distance from a board wall to the nearest peg centre: wide enough for a marble to roll
+## through past the wall's rounded corner.
+const PEG_WALL_GAP := 0.95
 
 
 static func build(kind: String, rng: RandomNumberGenerator) -> PieceSpec:
@@ -77,8 +80,9 @@ static func _board(kind: String, rng: RandomNumberGenerator) -> PieceSpec:
 		var s := b0 + 0.6
 		while s < b1 - 0.6:
 			var f := spec.path.sample(s)
-			var lat := -bh + 0.55 + (dx * 0.5 if row % 2 == 1 else 0.0)
-			while lat <= bh - 0.55:
+			# Pegs keep PEG_WALL_GAP from the walls so a marble can't wedge between a peg and a wall.
+			var lat := -bh + PEG_WALL_GAP + (dx * 0.5 if row % 2 == 1 else 0.0)
+			while lat <= bh - PEG_WALL_GAP:
 				items.append([f.pos + f.right * lat, f.up])
 				lat += dx
 			row += 1
@@ -363,7 +367,9 @@ static func _finish_multi(kind: String, full_routes: Array, trough_in: TrackPath
 		var gates := []
 		var triggers := []
 		for sec in sections:
-			gates.append(sec.xform_at(0.5, 0.28))
+			# Right at the route mouth, so a marble meeting a closed gate is still in the
+			# open trough and can roll across to the open route.
+			gates.append(sec.xform_at(0.12, 0.28))
 			triggers.append(sec.xform_at(1.8, 0.4))
 		spec.parts.append({"type": "switch", "mode": mode, "initial": initial, "gates": gates,
 			"gate_size": Vector3(0.12, 0.56, TrackConst.ROUTE_HALF_WIDTH * 2.0),
@@ -374,7 +380,7 @@ static func _finish_multi(kind: String, full_routes: Array, trough_in: TrackPath
 		total += r.length()
 	spec.est_time = total / float(spec.routes.size()) / TrackConst.SPEED_ROUTES
 	spec.camera_hint = "high" if kind.begins_with("crossover") else "side"
-	spec.params = {"routes": n, "switch": mode, "route_len": lx}
+	spec.params = {"routes": n, "switch": mode, "route_len": lx, "trough_len": trough_in.length()}
 	if long_route >= 0:
 		spec.params["long_route"] = long_route
 	return spec
@@ -411,14 +417,24 @@ static func start_gate() -> PieceSpec:
 	return spec
 
 
+## Finish gate: run-in, finish line under an arch, then a run-out that widens into a
+## collection bay with an end wall. The run-out is part of the same swept channel, so it
+## joins the track with no gaps or steps.
+const FINISH_LINE_S := 8.0
+const RUNOUT_HALF_WIDTH := 1.9
+
+
 static func finish_gate() -> PieceSpec:
 	var base := TrackConst.base_grade()
 	var spec := PieceSpec.new()
 	spec.kind = "finish_gate"
 	spec.family = "gate"
-	var length := 12.0
-	var line_s := 8.0
-	spec.path = _straight(Vector3.ZERO, 0.0, length, _const(base), _const(HW))
+	var line_s := FINISH_LINE_S
+	var widen_at := 12.0
+	var length := widen_at + 9.0
+	var bay := RUNOUT_HALF_WIDTH
+	spec.path = _straight(Vector3.ZERO, 0.0, length, _const(base),
+		piecewise([[widen_at + 1.5, HW], [length - widen_at - 1.5, bay]], 3.0))
 	spec.add_channel(spec.path, "finish")
 	var line := spec.path.xform_at(line_s, 0.6)
 	spec.parts.append({"type": "area", "xform": line, "size": Vector3(0.3, 1.2, HW * 2.0), "role": "finish_line"})
@@ -427,15 +443,13 @@ static func finish_gate() -> PieceSpec:
 		post.origin += post.basis.z * side * (TrackConst.OUTER_HALF_WIDTH + 0.15)
 		spec.add_box(post, Vector3(0.2, 2.0, 0.2), "finish", "arch")
 	spec.add_box(spec.path.xform_at(line_s, 2.05), Vector3(0.25, 0.2, TrackConst.OUTER_HALF_WIDTH * 2.0 + 0.5), "finish_bar", "arch")
-	# Collection tray after the end of the channel.
-	var end := spec.path.xform_at(length, 0.0)
-	var tray := Transform3D(Basis.IDENTITY, end.origin + Vector3(2.6, -0.5, 0.0))
-	spec.add_box(tray, Vector3(5.0, 0.2, 5.0), "finish", "tray")
-	for w in [[Vector3(2.5, 0.35, 0), Vector3(0.15, 0.9, 5.0)], [Vector3(0, 0.35, 2.5), Vector3(5.0, 0.9, 0.15)],
-			[Vector3(0, 0.35, -2.5), Vector3(5.0, 0.9, 0.15)]]:
-		spec.add_box(tray.translated_local(w[0]), w[1], "finish", "tray")
-	spec.bounds.append({"pos": tray.origin, "radius": 3.6, "ylo": tray.origin.y - 0.4, "yhi": tray.origin.y + 1.0, "progress": length})
+	# End wall closing the bay: covers the channel's open end, floor slab included.
+	var t := TrackConst.WALL_THICKNESS
+	var ft := TrackConst.FLOOR_THICKNESS
+	var h := TrackConst.WALL_HEIGHT
+	var end_wall := spec.path.xform_at(length, (h - ft) * 0.5).translated_local(Vector3(t * 0.5, 0, 0))
+	spec.add_box(end_wall, Vector3(t, h + ft, 2.0 * (bay + t)), "finish", "end_wall")
 	spec.finish_local(0.0)
 	spec.est_time = line_s / TrackConst.SPEED_CURVE
-	spec.params = {"finish_line_s": line_s}
+	spec.params = {"finish_line_s": line_s, "runout_half_width": bay}
 	return spec

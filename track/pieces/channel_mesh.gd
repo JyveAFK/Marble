@@ -143,8 +143,11 @@ static func funnel(part: Dictionary) -> Dictionary:
 			faces.append_array([q[0], q[2], q[1], q[1], q[2], q[3]])
 			faces.append_array([q[0] + down, q[1] + down, q[2] + down, q[1] + down, q[3] + down, q[2] + down])
 		# Rim wall, except across the gap where the entry chute comes in.
-		var am := wrapf((a0 + a1) * 0.5, -PI, PI)
-		if am >= part.gap_from and am <= part.gap_to:
+		# Compare angles relative to the gap start, so a gap that crosses +-PI (after the
+		# piece is turned to its heading) still opens in the right place.
+		var am := (a0 + a1) * 0.5
+		var gap_w := float(part.gap_to) - float(part.gap_from)
+		if wrapf(am - float(part.gap_from), 0.0, TAU) <= gap_w:
 			continue
 		var h := TrackConst.WALL_HEIGHT
 		for off in [0.0, TrackConst.WALL_THICKNESS]:

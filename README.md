@@ -2,13 +2,24 @@
 
 Pick one of 8 marbles and watch them race down a track generated from a seed.
 Built with Godot 4.7 (GDScript, Jolt physics). The plan lives in the project's
-development plan doc; this repo currently covers **M0 (project setup)** and
-**M1 (map generation)**.
+development plan doc; this repo currently covers **M0 (project setup)**,
+**M1 (map generation)** and **M2 (marbles rolling)**.
 
 ## Running it
 
-Open the folder in Godot 4.7.x and press Play. The main scene is the track debug
-screen:
+Open the folder in Godot 4.7.x and press Play. The main scene is the race screen:
+
+- Type a seed (or press **Random**), pick a race length (about 1, 3, 5 or 10
+  minutes), pick your marble and press **Start race**.
+- The camera follows your marble. **<** / **>** (or Tab / Shift+Tab, or keys
+  1-8) watch another marble, **Mine** (Space) goes back to yours, **Overview**
+  (O) shows the whole track. R races the same track again.
+- When the first marble crosses the line a 10 second finish window opens.
+  Marbles over the line inside it score points (placeholder table: 10, 8, 6, 5,
+  4, 3, 2, 1); later ones score 0. The results table shows when the window closes.
+
+**Track debug screen** (button on the setup panel, or open
+`ui/track_debug.tscn`) is the M1 inspection screen:
 
 - Type a seed (numbers or any text) or press **Random**, pick a race length
   (1, 3, 5 or 10 minutes), and press **Regenerate**.
@@ -19,6 +30,10 @@ screen:
   `H` hides the panel, `F3` hides the FPS/seed overlay.
 - The **Whole track / Piece** menu shows a single obstacle on its own, so each
   piece type can be inspected (it's shaped by the current seed).
+
+Lighting: both scenes have a `WorldEnvironment` and a `Sun` (DirectionalLight3D)
+node you can select and tweak in the editor. They share
+`world/default_environment.tres`, so sky and ambient changes apply to both.
 
 `tools/test_sphere.tscn` is the M0 smoke scene: a ball rolling down a ramp,
 for checking each export target runs rendering and physics.
@@ -31,9 +46,12 @@ for checking each export target runs rendering and physics.
 | `track/pieces/` | `TrackPiece` (the piece contract), `PieceBuilder` (spec to nodes), `ChannelMesh` (channel sweep and funnel mesh), `RouteSwitch` (toggle and sweep switch logic). |
 | `track/` | `TrackBuilder` (builds a layout a few pieces per frame), `TrackMaterials` (plastic palette). |
 | `camera/` | `DebugCamera` (fly, ride, overview). |
+| `race/` | Race screen (`race.tscn`): `Race` (race flow, finish window, points), `TrackFlow` (hidden assist forces, progress, checkpoint resets), `RaceCamera`, `RaceHud`. |
+| `marbles/` | `Marble`: the RigidBody3D marble (8 identical marbles, colour only). |
+| `world/` | Shared environment (sky, ambient light) used by the scenes. |
 | `ui/` | Track debug screen, `DebugOverlay` autoload (FPS, physics time, seed). |
 | `tools/` | Headless validation, self tests, build benchmark, M0 test scene. |
-| `marbles/`, `audio/` | Empty until M2 and M3. |
+| `audio/` | Empty until M3. |
 
 ## How generation works
 
@@ -72,6 +90,44 @@ replaces them with measured values.
   a constant-grade log spiral), drop through the centre hole into a catch
   chute below and leave in a seeded direction.
 
+## How the marbles roll (M2)
+
+Marbles are Jolt `RigidBody3D` spheres (radius 0.25 m, CCD on) rolling on the
+track's collision meshes at 60 Hz with physics interpolation. All eight are
+identical, so who wins is down to bumps and bounces. `TrackFlow` adds small
+hidden forces every physics tick:
+
+- **Speed band.** Each piece type has a nominal speed (`TrackConst.SPEED_*`,
+  the same numbers the generator uses for its time estimate). Below 60% of it a
+  marble gets a gentle push along the track; above 110% it's braked. That's why
+  races land close to the length you picked.
+- **Switches and crossovers.** In the T-piece the marble is steered toward the
+  route it's taking: the switch's open route, or a random one on a plain
+  crossover. Gates sit at the route mouths, and a gate only closes once no
+  marble is in or just before it, so a marble is never shut in or hit by one.
+  Alternating toggles flip every marble, one-off toggles flip once, and the
+  three-way switch sweeps 1, 2, 3, 2, 1...
+- **Funnel.** Marbles are leaned inward on the bowl's flat outer ring and their
+  orbit speed eases off nearer the hole, so they spiral in and drop through;
+  falling through the hole they're kept over the catch chute.
+- **Checkpoints.** A marble that leaves the track for 0.75 s, falls, or makes no
+  progress for 5 s is put back at the start of its piece. A marble reset twice
+  on one piece goes to the next piece instead, so every race finishes.
+- After the finish line marbles coast into the run-out bay at walking pace.
+
+Race checks (headless, as fast as the CPU allows):
+
+```sh
+godot --headless --fixed-fps 60 --path . res://race/race.tscn -- --seed=3 --length=3 --autostart --report
+```
+
+prints every marble's time, points and resets, the measured average speed per
+piece type, and how many marbles took each switch route, then exits with code 1
+if a marble didn't finish or there were more than 4 resets. Across 72 test races
+(24 at 1 minute, 24 at 3, 16 at 5, 8 at 10) there were 2 resets in total and
+every marble finished. Winners came in at 93-120% of the target time for 1
+minute races, 94-111% for 3 minutes, 94-108% for 5 and 94-105% for 10.
+
 ## Checks
 
 ```sh
@@ -86,14 +142,16 @@ and heading, samples are at most 0.25 m apart, every sample descends at 3
 degrees or more, no two pieces overlap (with vertical clearance where they
 pass over each other), crossover routes keep 1 m between passes, and the
 estimated time is within 10% of the target. The same checks run in GitHub
-Actions on every pull request (200 seeds per length).
+Actions on every pull request (200 seeds per length), plus six race simulations.
 
 ## Not done yet
 
 - Export presets exist for Windows, Android and Web, but nobody has exported
   and run them yet (needs export templates and the Android SDK on a dev machine).
-- The funnel, crossovers and switches are first versions: geometry is generated
-  in code, and they'll need tuning once marbles roll in M2 (gate timing when a
-  marble sits on a gate, hole sizes, the funnel entry ledge).
+- Points per place are a placeholder until betting and seasons (M5).
+- Marbles collide with each other; turning that off is a one-line change if it
+  races better.
+- The chase camera can pass through track above the marble on tightly stacked
+  sections.
 - Meshes and collision are built per piece in GDScript; fine on PC, to be
   measured on phone and web.

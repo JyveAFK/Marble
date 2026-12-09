@@ -166,3 +166,4 @@ static func _switch(piece: Node3D, part: Dictionary) -> void:
 		sw.add_child(sensor)
 		sensors.append(sensor)
 	sw.setup(part.mode, part.initial, gates, sensors)
+	(piece as TrackPiece).route_switch = sw
