@@ -13,6 +13,8 @@ const STEER_RADIUS := 28.0
 const STEER_BIAS := 0.8
 ## Chance that a track has none of a given obstacle type.
 const ZERO_WEIGHT_CHANCE := 0.3
+## Curve kinds that loop round; each is followed by an obstacle, never another curve.
+const LOOPING_KINDS := ["spiral", "corkscrew"]
 
 var rng := RandomNumberGenerator.new()
 var samples := SampleHash.new()
@@ -62,6 +64,10 @@ func _run(p_seed: int, minutes: float) -> TrackLayout:
 			if spec != null and _try_push(spec):
 				if spec.family == "obstacle":
 					curves_left = rng.randi_range(1, 3)
+				elif spec.kind in LOOPING_KINDS:
+					# A spiral or corkscrew opens straight into an obstacle piece, so loops
+					# never stack up; more looping can follow after the obstacle.
+					curves_left = 0
 				elif curves_left > 0:
 					curves_left -= 1
 				tries = 0
@@ -116,6 +122,9 @@ func _next_piece(remaining: float) -> PieceSpec:
 	var spec: PieceSpec = null
 	if curves_left > 0 or remaining < 25.0:
 		var kind := CurveBuilder.pick_kind(rng)
+		if last.kind in LOOPING_KINDS and kind in LOOPING_KINDS:
+			# Near the finish a curve can follow a loop, but never another loop.
+			kind = "banked_turn"
 		spec = CurveBuilder.build(kind, rng, pos, heading, _steer(pos, heading),
 			remaining * TrackConst.SPEED_CURVE)
 	else:

@@ -137,6 +137,24 @@ func _init() -> void:
 				kicks_ok = false
 	check(kicks_ok, "pinball bumpers and kickers kick sideways or forward, never back")
 
+	# Spirals loop at most twice, a spiral or corkscrew is never followed by another, and
+	# (away from the last stretch, where curves fill the remaining time) opens into an obstacle.
+	var loops_ok := true
+	for sd in range(1, 40):
+		var lay := TrackGenerator.generate_seed(sd, 5.0)
+		for i in lay.pieces.size():
+			var pc: PieceSpec = lay.pieces[i]
+			if pc.kind == "spiral" and float(pc.params.angle_deg) > 720.5:
+				loops_ok = false
+			if pc.kind in TrackGenerator.LOOPING_KINDS and i + 1 < lay.pieces.size():
+				var nx: PieceSpec = lay.pieces[i + 1]
+				if nx.kind in TrackGenerator.LOOPING_KINDS:
+					loops_ok = false
+				elif nx.family == "curve" and nx.start_progress < lay.pieces[lay.pieces.size() - 1].start_progress - 200.0:
+					# Away from the finish stretch a loop always opens into an obstacle.
+					loops_ok = false
+	check(loops_ok, "spirals loop at most twice, never stack, and open into an obstacle")
+
 	# Race-place rules cover all eight places.
 	check(TrackFlow.PLACE_SPEED.size() == 8 and TrackFlow.PLACE_DRIFT.size() == 8 and TrackFlow.PLACE_DRIFT_STRAIGHT_ONLY.size() == 8,
 		"race-place speed and drift rules cover 8 places")

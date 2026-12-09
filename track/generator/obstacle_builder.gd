@@ -4,13 +4,13 @@ extends RefCounted
 ## origin, heading +X, right = +Z, floor at y = 0. The generator then places them.
 
 const KINDS := ["peg_board", "diverter_board", "pinball", "chokepoint", "funnel", "dish",
-	"fork_post", "staggered_gates", "stairs", "wavy_channel", "s_channel", "wavy_s",
+	"fork_post", "staggered_gates", "stairs", "split_chamber", "wavy_channel", "s_channel", "wavy_s",
 	"toggle_alternating", "toggle_one_off", "crossover", "crossover_3way",
 	"crossover_4way", "crossover_5way", "crossover_6way"]
 ## How often each kind turns up relative to the others (1 when not listed). The seed still
 ## scales every kind, so some tracks have none of a kind and some have several.
 const KIND_BIAS := {"peg_board": 1.4, "diverter_board": 1.8, "pinball": 0.9, "chokepoint": 0.5,
-	"dish": 0.6, "fork_post": 0.8, "staggered_gates": 0.7, "stairs": 0.7, "wavy_channel": 1.6, "s_channel": 0.55, "wavy_s": 0.55,
+	"dish": 0.6, "fork_post": 0.8, "staggered_gates": 0.7, "stairs": 0.7, "split_chamber": 1.0, "wavy_channel": 1.6, "s_channel": 0.55, "wavy_s": 0.55,
 	"crossover_4way": 0.5, "crossover_5way": 0.4, "crossover_6way": 0.35}
 ## Chance that a toggle or crossover gets low bumps along one of its routes.
 const ROUTE_BUMP_CHANCE := 0.5
@@ -41,6 +41,8 @@ static func build(kind: String, rng: RandomNumberGenerator) -> PieceSpec:
 				spec = _staggered_gates(rng)
 			"stairs":
 				spec = _stairs(rng)
+			"split_chamber":
+				spec = _split_chamber(rng)
 			"wavy_channel":
 				spec = _wavy(rng)
 			"s_channel", "wavy_s":
@@ -368,6 +370,50 @@ static func _staggered_gates(rng: RandomNumberGenerator) -> PieceSpec:
 	# Where each opening is, for TrackFlow to steer marbles toward the next one.
 	spec.params = {"gates": gates, "chokepoints": neck_count, "half_width": bh, "gate_s": at, "gate_lat": gaps,
 		"gate_choke": chokes}
+	return spec
+
+
+# --- Split chamber --------------------------------------------------------------------------------
+
+## A narrow entry opens into a wide chamber. Five pegs in an arrow (one at the tip, then
+## two, then two wider) split the pack left and right around a big rounded island in the
+## middle, and the two side channels squeeze back together into one exit, where the two
+## halves of the pack meet again.
+static func _split_chamber(rng: RandomNumberGenerator) -> PieceSpec:
+	var base := TrackConst.base_grade()
+	var g := deg_to_rad(rng.randf_range(7.0, 9.0))
+	var bh := rng.randf_range(2.0, 2.4)
+	var r_isl := rng.randf_range(0.7, 0.9)
+	var l_isl := rng.randf_range(4.5, 7.0)
+	var s_peg := 6.0
+	var row := rng.randf_range(0.9, 1.1)
+	var s_isl := s_peg + 2.0 * row + 1.2
+	var s_end := s_isl + l_isl
+	var total := s_end + 1.5 + 1.5 + 3.5
+	var spec := PieceSpec.new()
+	spec.path = _straight(Vector3.ZERO, 0.0, total, piecewise([[3.0, base], [total - 6.0, g], [3.0, base]], 2.5),
+		piecewise([[4.5, HW], [s_end + 1.5 - 4.5, bh], [total - s_end - 1.5, HW]], 3.0))
+	spec.add_channel(spec.path, "split_chamber")
+	# Arrow of pegs: wall gaps and peg gaps stay wider than a marble.
+	var spread := minf(bh - 0.8, 1.45)
+	var pegs := [[s_peg, 0.0], [s_peg + row, -spread * 0.5], [s_peg + row, spread * 0.5],
+		[s_peg + 2.0 * row, -spread], [s_peg + 2.0 * row, spread]]
+	var items := []
+	for pg in pegs:
+		var f := spec.path.sample(float(pg[0]))
+		items.append([(f.pos as Vector3) + (f.right as Vector3) * float(pg[1]), f.up])
+	spec.parts.append({"type": "pegs", "items": items, "radius": 0.09, "height": 0.5, "color": "peg"})
+	# Island: a box with a round post at each end.
+	var a := s_isl + r_isl
+	var b := s_end - r_isl
+	spec.add_box(spec.path.xform_at((a + b) * 0.5, 0.25), Vector3(b - a, 0.5, 2.0 * r_isl), "island", "island")
+	spec.parts.append({"type": "pinball", "style": "bumpers", "kick": false,
+		"items": [spec.path.xform_at(a), spec.path.xform_at(b)], "yaws": [0.0, 0.0],
+		"radius": r_isl, "height": 0.5, "bar": Vector3.ONE, "color": "island"})
+	spec.finish_local(0.0)
+	spec.est_time = spec.length / TrackConst.SPEED_BOARD
+	spec.camera_hint = "overhead"
+	spec.params = {"half_width": bh, "island_len": l_isl, "island_radius": r_isl}
 	return spec
 
 

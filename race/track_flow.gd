@@ -188,7 +188,7 @@ static func nominal_speed(kind: String) -> float:
 	match kind:
 		"drop":
 			return TrackConst.SPEED_DROP
-		"peg_board", "diverter_board", "pinball", "staggered_gates":
+		"peg_board", "diverter_board", "pinball", "staggered_gates", "split_chamber":
 			return TrackConst.SPEED_BOARD
 		"funnel", "dish":
 			return TrackConst.SPEED_FUNNEL

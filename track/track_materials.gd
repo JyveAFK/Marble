@@ -27,6 +27,8 @@ const COLORS := {
 	"staggered_gates": Color("eccc68"),
 	"gate_wall": Color("57606f"),
 	"stairs": Color("7bed9f"),
+	"split_chamber": Color("a4b0be"),
+	"island": Color("ff6348"),
 	"route0": Color("54a0ff"),
 	"route1": Color("ff6b9d"),
 	"route2": Color("feca57"),
