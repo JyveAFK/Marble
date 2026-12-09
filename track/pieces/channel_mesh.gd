@@ -201,6 +201,13 @@ static func funnel(part: Dictionary) -> Dictionary:
 			_quad(st, q[0] + down, q[2] + down, q[1] + down, q[3] + down, -n0, -n0, -n1, -n1)
 			faces.append_array([q[0], q[2], q[1], q[1], q[2], q[3]])
 			faces.append_array([q[0] + down, q[1] + down, q[2] + down, q[1] + down, q[3] + down, q[2] + down])
+			if i == 0:
+				# The hole's edge: a band joining the bowl's top to its underside, facing
+				# into the hole, so there's no gap between the two surfaces.
+				var e0 := q[0] as Vector3
+				var e1 := q[1] as Vector3
+				_quad(st, e0, e0 + down, e1, e1 + down, -d0, -d0, -d1, -d1)
+				faces.append_array([e0, e1, e0 + down, e1, e1 + down, e0 + down])
 	# Rim wall from the gap's end round to its start, cut exactly at the gap so it meets
 	# the entry chute's walls with no opening.
 	var h := TrackConst.WALL_HEIGHT

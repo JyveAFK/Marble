@@ -51,6 +51,33 @@ func _init() -> void:
 					bowl_ok = false
 	check(bowl_ok, "funnel bowls sit at their entry chute's height after placement")
 
+	# The hole's edge is closed: a band of triangles at the hole radius joins the bowl's
+	# top to its underside.
+	var edge_ok := true
+	for kind: String in ["funnel", "dish"]:
+		var bowl_spec := ObstacleBuilder.build(kind, RandomNumberGenerator.new())
+		for part in bowl_spec.parts:
+			if part.type != "funnel":
+				continue
+			var bowl_faces: PackedVector3Array = ChannelMesh.funnel(part).faces
+			var c: Vector3 = part.center
+			var rh: float = part.hole_radius
+			var edge_found := false
+			for i in range(0, bowl_faces.size(), 3):
+				var on_edge := true
+				var y_lo := INF
+				var y_hi := -INF
+				for j in 3:
+					var q := bowl_faces[i + j]
+					on_edge = on_edge and absf(Vector2(q.x - c.x, q.z - c.z).length() - rh) < 1e-3
+					y_lo = minf(y_lo, q.y)
+					y_hi = maxf(y_hi, q.y)
+				if on_edge and y_hi - y_lo > TrackConst.FLOOR_THICKNESS * 0.9:
+					edge_found = true
+					break
+			edge_ok = edge_ok and edge_found
+	check(edge_ok, "funnel and dish holes have a closed edge between the bowl's top and underside")
+
 	# Route switch sequences: each arriving marble is handed the next route.
 	var sw := RouteSwitch.new()
 	sw.mode = "sweep"
