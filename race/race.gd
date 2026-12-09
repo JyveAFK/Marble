@@ -39,6 +39,20 @@ const REPORT_TAIL := 120.0
 ## or drifts) re-check each marble's place, so two marbles side by side don't swap rules
 ## every tick. The standings on screen stay live.
 @export var place_rules_interval := 1.0
+## Marble stats (Marble.STATS: speed, acceleration, weight, bounce). Off: all eight marbles
+## are exactly the same and the setup page hides the stat pips.
+@export var use_marble_stats := false
+
+@export_group("Betting and seasons (M5)")
+## Lets the player bet coins on a marble before each race (Betting). Off by default.
+@export var betting_enabled := false
+## Adds "top 3" bets (pay TOP3_PAYOUT x) next to "win" bets.
+@export var top3_bets_enabled := false
+## Seasons: every season_length races the season points decide a champion marble.
+@export var seasons_enabled := false
+@export_range(2, 50) var season_length := 10
+@export_group("")
+
 const TITLE_SCENE := "res://ui/title.tscn"
 
 @onready var builder: TrackBuilder = $Track
@@ -66,6 +80,16 @@ var report_mode := false
 ## Your score this session: points your marble won, over races_run races.
 var session_points := 0
 var races_run := 0
+## M5 betting: the bet the player set on the setup page (repeats every race until changed):
+## marble index, stake choice (Betting.STAKES index), top-3 bet.
+var bet_marble := 0
+var bet_choice := 0
+var bet_top3 := false
+## The bet riding on the race now ({} = none), and after the race what it paid
+## ({"bet", "place", "won", "refill"}) and, at a season's end, Betting.add_race's result.
+var bet := {}
+var bet_result := {}
+var season_result := {}
 var _cli := {}
 var _shot_done := false
 var _build_id := 0
@@ -91,6 +115,19 @@ func _ready() -> void:
 	if _cli.has("marble"):
 		config.player_marble = clampi(int(_cli.marble) - 1, 0, 7)
 	report_mode = _cli.has("report")
+	# Dev/CI switches for the inspector toggles (e.g. for screenshots).
+	if _cli.has("stats"):
+		use_marble_stats = true
+	if _cli.has("betting"):
+		betting_enabled = true
+		top3_bets_enabled = true
+	if _cli.has("seasons"):
+		seasons_enabled = true
+	Marble.use_stats = use_marble_stats
+	if _cli.has("standings_all"):
+		for k in ["standings_dots", "standings_player_bar", "standings_mono_gap", "standings_gap_seconds",
+				"standings_animate", "standings_card", "standings_medals"]:
+			hud.set(k, true)
 	if _cli.has("timescale"):
 		# Dev aid for recording or checking long races: run the game N times faster.
 		Engine.time_scale = float(_cli.timescale)
@@ -99,6 +136,11 @@ func _ready() -> void:
 	audio.name = "Audio"
 	add_child(audio)
 	audio.music_ducked()
+	bet_marble = config.player_marble
+	if betting_enabled and _cli.has("betting"):
+		bet_choice = 2
+	if betting_enabled or seasons_enabled:
+		Betting.ensure_loaded()
 	hud.setup(self)
 	_apply_graphics()
 	GameSettings.changed.connect(_apply_graphics)
@@ -127,6 +169,9 @@ func start_race() -> void:
 	race_time = 0.0
 	end_time = -1.0
 	next_countdown = -1.0
+	bet_result = {}
+	season_result = {}
+	_take_bet()
 	DebugOverlay.seed_text = str(config.track_seed)
 	hud.show_building()
 	await get_tree().process_frame
@@ -272,6 +317,9 @@ func _end_race() -> void:
 	end_time = race_time
 	races_run += 1
 	session_points += int(points.get(config.player_marble, 0))
+	_settle_bet()
+	if seasons_enabled and not report_mode:
+		season_result = Betting.add_race(points, config.player_marble, season_length)
 	if not report_mode:
 		next_countdown = next_race_delay
 	hud.show_results(results())
@@ -281,6 +329,35 @@ func _end_race() -> void:
 		_take_shot()
 	if not report_mode and _cli.has("quit"):
 		get_tree().quit()
+
+
+## Puts the player's bet on this race (refunding one left on a race that was abandoned).
+func _take_bet() -> void:
+	refund_bet()
+	if betting_enabled and not report_mode:
+		bet = Betting.place(bet_marble, bet_choice, bet_top3 and top3_bets_enabled)
+
+
+## Gives back the stake of a bet whose race didn't finish (race restarted or left).
+func refund_bet() -> void:
+	if bet.is_empty():
+		return
+	Betting.coins += int(bet.stake)
+	Betting.save()
+	bet = {}
+
+
+func _settle_bet() -> void:
+	if bet.is_empty():
+		return
+	var place := 0
+	for row: Dictionary in results():
+		if row.index == int(bet.marble):
+			place = row.place
+	bet_result = Betting.settle(bet, place)
+	bet_result.bet = bet
+	bet_result.place = place
+	bet = {}
 
 
 ## One row per marble, in race order.
@@ -392,6 +469,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 ## Leaves the race (if one is on) and shows the setup panel.
 func back_to_setup() -> void:
+	refund_bet()
 	_build_id += 1
 	state = State.SETUP
 	next_countdown = -1.0
@@ -404,6 +482,7 @@ func back_to_setup() -> void:
 
 
 func go_to_title() -> void:
+	refund_bet()
 	get_tree().change_scene_to_file(TITLE_SCENE)
 
 

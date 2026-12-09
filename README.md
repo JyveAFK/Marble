@@ -160,8 +160,9 @@ replaces them with measured values.
 
 ## Marble stats (M6)
 
-Each marble has four small stats, 1 to 5, shown as pips on the setup page under the
-picked marble. Every marble's stats add up to 12, so none is simply better
+**Off by default**: all eight marbles are exactly the same. Tick `use_marble_stats` on
+the `Race` node (or run with `--stats`) to switch them on. Then each marble has four
+small stats, 1 to 5, shown as pips on the setup page under the picked marble. Every marble's stats add up to 12, so none is simply better
 (`Marble.STATS`). Each point away from 3 is a small nudge, well under the race-place
 rules, so races stay chaotic:
 
@@ -182,6 +183,32 @@ rules, so races stay chaotic:
 | 6 | Blue | 2 | 4 | 2 | 4 |
 | 7 | Purple | 3 | 3 | 3 | 3 |
 | 8 | Pink | 5 | 3 | 2 | 2 |
+
+## Betting and seasons (M5)
+
+Both are **off by default**: tick them on the `Race` node in `race/race.tscn`
+(group "Betting and seasons"), or run with `--betting` / `--seasons`.
+
+- **Betting** (`betting_enabled`): you start with 100 coins (saved in
+  `user://wallet.cfg`). The setup page gets a **Bet** row: stake (No bet, 10, 25, 50,
+  All in) on any marble. A win bet pays 6x the stake when that marble finishes 1st.
+  `top3_bets_enabled` adds top-3 bets that pay 2x. The bet repeats every race until
+  you change it; a race that is restarted or left gives the stake back. Below 10
+  coins after a race you're topped up to 50. Your bet and coins show under the
+  standings and on the end card.
+- **Seasons** (`seasons_enabled`, `season_length` 10): every race's points go into a
+  season table. After 10 races the marble with the most points is champion (shown on
+  the end card), you get 100 coins if it was yours, and a new season starts.
+- Numbers live in `race/betting.gd` (`Betting`).
+
+## Standings panel options
+
+Select the `HUD` node in `race/race.tscn` (group "Standings panel") to switch on any
+of: round colour dots, an accent bar on your marble's row (and a light highlight on
+the watched one), right-aligned monospace gaps, gaps as time behind the leader
+("+1.2s") instead of metres, rows sliding to their new place, a rounded translucent
+card, and gold/silver/bronze for the top three. All off is the original look; they
+apply at once. `--standings_all` turns them all on (used for the CI race screenshot).
 
 ## Sky and time of day
 
