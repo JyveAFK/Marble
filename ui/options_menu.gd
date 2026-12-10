@@ -9,6 +9,8 @@ signal closed
 
 var _time_opt: OptionButton
 
+## GameSettings is an autoload (an instance); its static helpers are called on the script.
+const _SETTINGS_SCRIPT := preload("res://settings/game_settings.gd")
 const AUDIO_ROWS := [[&"Master", "Master volume"], [&"Music", "Music"], [&"SFX", "Sound effects"], [&"UI", "Menu sounds"]]
 
 
@@ -58,7 +60,7 @@ func _ready() -> void:
 	_row_label(grid, "Time of day")
 	_time_opt = time_picker()
 	grid.add_child(_time_opt)
-	if GameSettings.can_fullscreen():
+	if _SETTINGS_SCRIPT.can_fullscreen():
 		_row_label(grid, "Fullscreen")
 		grid.add_child(_check(GameSettings.fullscreen, "fullscreen"))
 	_row_label(grid, "Show FPS")

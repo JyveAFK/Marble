@@ -79,18 +79,18 @@ static func place(marble: int, choice: int, top3: bool) -> Dictionary:
 
 
 ## Coins a bet returns for the marble's final place (0 = lost).
-static func payout(bet: Dictionary, place: int) -> int:
-	if bet.is_empty() or place <= 0:
+static func payout(bet: Dictionary, finish_place: int) -> int:
+	if bet.is_empty() or finish_place <= 0:
 		return 0
 	if bool(bet.top3):
-		return int(bet.stake) * TOP3_PAYOUT if place <= 3 else 0
-	return int(bet.stake) * WIN_PAYOUT if place == 1 else 0
+		return int(bet.stake) * TOP3_PAYOUT if finish_place <= 3 else 0
+	return int(bet.stake) * WIN_PAYOUT if finish_place == 1 else 0
 
 
 ## Pays out a finished race's bet. Returns {"won": coins paid, "refill": coins topped up}.
-static func settle(bet: Dictionary, place: int) -> Dictionary:
+static func settle(bet: Dictionary, finish_place: int) -> Dictionary:
 	ensure_loaded()
-	var won := payout(bet, place)
+	var won := payout(bet, finish_place)
 	coins += won
 	var refill := 0
 	if coins < MIN_STAKE:

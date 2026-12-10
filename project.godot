@@ -44,3 +44,38 @@ anti_aliasing/quality/msaa_3d=2
 lights_and_shadows/directional_shadow/size.mobile=4096
 lights_and_shadows/directional_shadow/soft_shadow_filter_quality=2
 lights_and_shadows/directional_shadow/soft_shadow_filter_quality.mobile=2
+
+[shader_globals]
+
+marble_shadow_0={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+marble_shadow_1={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+marble_shadow_2={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+marble_shadow_3={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+marble_shadow_4={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+marble_shadow_5={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+marble_shadow_6={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+marble_shadow_7={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}

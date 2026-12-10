@@ -82,7 +82,9 @@ runs. Empty (the default) keeps the plain plastic look. One shared shader:
 
 **Performance.** Each piece's plain meshes are merged into one mesh per material
 (`PieceBuilder.merge_meshes`); pegs and ridges are MultiMeshes. Marbles cast no
-real shadow: a soft blob on the floor under each one stands in (they still get
+real shadow: the track's shader (`track/track.gdshader`) darkens the floor under each
+one, using the global shader uniforms `marble_shadow_0..7` that each marble updates, so
+the soft shadow follows curves, bumps and edges on every renderer (they still get
 lighting and specular). Sun shadows reach 35 m on Medium and 55 m on High, fade
 out over the last quarter, blend their splits and use soft filtering; web and
 mobile get a 4096 shadow atlas.
