@@ -34,6 +34,13 @@ var _snap := true
 var _yaw := 0.0
 var _pitch := 0.0
 var _zoom := 1.0
+## Seconds the view takes to glide from the old marble to the new one on a switch
+## (Race.camera_switch_time).
+var switch_time := 0.8
+## The point the camera looks at, minus the watched marble: jumps to (old focus - new
+## marble) on a switch and fades to zero, so the view glides over instead of jumping.
+var _focus_offset := Vector3.ZERO
+var _focus := Vector3.ZERO
 
 
 func _ready() -> void:
@@ -50,6 +57,9 @@ func setup(p_flow: TrackFlow, box: AABB) -> void:
 
 func watch(m: Marble) -> void:
 	if m != target:
+		if target != null and not _snap and m != null:
+			# Carry on from wherever the view is now (even mid-glide).
+			_focus_offset = _focus - m.get_global_transform_interpolated().origin
 		target = m
 		mode = Mode.FOLLOW
 
@@ -107,7 +117,14 @@ func _process(delta: float) -> void:
 	if target == null or flow == null:
 		return
 	var t := flow.tracker_of(target)
-	var mpos := target.get_global_transform_interpolated().origin
+	if _snap:
+		_focus_offset = Vector3.ZERO
+	elif switch_time > 0.0:
+		_focus_offset *= exp(-4.0 * delta / switch_time)
+	else:
+		_focus_offset = Vector3.ZERO
+	var mpos := target.get_global_transform_interpolated().origin + _focus_offset
+	_focus = mpos
 	var dir := t.tangent
 	dir.y = clampf(dir.y, -0.35, 0.35)
 	dir = dir.normalized()

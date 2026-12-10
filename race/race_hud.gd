@@ -230,7 +230,7 @@ func _make_setup() -> void:
 	_bet_stake = _small_option(Betting.STAKE_NAMES)
 	bet_row.add_child(_bet_stake)
 	bet_row.add_child(UiStyle.label("on", 18, UiStyle.INK_DIM))
-	_bet_marble = _small_option(Marble.NAMES)
+	_bet_marble = _small_option(Array(range(Marble.NAMES.size())).map(func(i: int) -> String: return Marble.name_of(i)))
 	bet_row.add_child(_bet_marble)
 	_bet_kind = _small_option(["to win (x%d)" % Betting.WIN_PAYOUT, "top 3 (x%d)" % Betting.TOP3_PAYOUT])
 	bet_row.add_child(_bet_kind)
@@ -317,7 +317,7 @@ func _hide_options() -> void:
 func _pick(i: int) -> void:
 	_picked = i
 	_picker.select(i)
-	_picked_label.text = "%d %s  (%s %s)" % [i + 1, Marble.NAMES[i], Marble.LOOKS[i][1], Marble.LOOKS[i][0]]
+	_picked_label.text = "%d %s  (%s %s)" % [i + 1, Marble.name_of(i), Marble.LOOKS[i][1], Marble.LOOKS[i][0]]
 	_picked_label.add_theme_color_override("font_color", (Marble.COLORS[i] as Color).lightened(0.3))
 	var c: Color = Marble.COLORS[i]
 	for k in _stat_pips.size():
@@ -650,7 +650,7 @@ func _refresh_standings() -> void:
 		if b.is_empty():
 			_bet_info.text = "No bet   Coins %d" % Betting.coins
 		else:
-			_bet_info.text = "Bet %d on %s %s\nCoins %d" % [b.stake, Marble.NAMES[b.marble], "top 3" if b.top3 else "to win", Betting.coins]
+			_bet_info.text = "Bet %d on %s %s\nCoins %d" % [b.stake, Marble.name_of(b.marble), "top 3" if b.top3 else "to win", Betting.coins]
 
 
 ## A row's gap column: finish time, or how far behind the leader (metres or seconds).
@@ -860,7 +860,7 @@ func _bet_season_text() -> String:
 			parts.append("No bet")
 		else:
 			var b: Dictionary = br.bet
-			var what := "Bet %d on %s %s: " % [b.stake, Marble.NAMES[b.marble], "top 3" if b.top3 else "to win"]
+			var what := "Bet %d on %s %s: " % [b.stake, Marble.name_of(b.marble), "top 3" if b.top3 else "to win"]
 			what += ("won %d" % br.won) if int(br.won) > 0 else "lost"
 			parts.append(what)
 			if int(br.refill) > 0:
@@ -870,14 +870,14 @@ func _bet_season_text() -> String:
 		var sr: Dictionary = race.season_result
 		if not sr.is_empty():
 			var champ: int = sr.champion
-			var line := "Season %d over! Champion %s, %d pts" % [sr.season, Marble.NAMES[champ], sr.points[champ]]
+			var line := "Season %d over! Champion %s, %d pts" % [sr.season, Marble.name_of(champ), sr.points[champ]]
 			if int(sr.bonus) > 0:
 				line += " (+%d coins)" % sr.bonus
 			parts.append(line)
 		else:
 			var lead := Betting.leader()
 			parts.append("Season %d, race %d of %d, leader %s %d pts" % [Betting.season, Betting.season_race,
-					race.season_length, Marble.NAMES[lead], Betting.season_points[lead]])
+					race.season_length, Marble.name_of(lead), Betting.season_points[lead]])
 	return "   ".join(PackedStringArray(parts))
 
 

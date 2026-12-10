@@ -179,7 +179,8 @@ func _init(p_pieces: Array[TrackPiece], marbles: Array[Marble], p_seed: int) -> 
 			if part.type == "funnel":
 				_funnels[i] = {"center": part.center, "slope": part.slope, "path_radius": part.path_radius,
 					"rim_radius": part.rim_radius, "circle_time": float(part.get("circle_time", 0.0)),
-					"hole_radius": float(part.get("hole_radius", 0.6)), "rim_y": float(part.get("rim_y", part.center.y))}
+					"hole_radius": float(part.get("hole_radius", 0.6)), "rim_y": float(part.get("rim_y", part.center.y)),
+					"ring_slope": float(part.get("ring_slope", 0.0))}
 		for p in spec.all_paths():
 			for pt in p.points:
 				lowest_y = minf(lowest_y, pt.y)
@@ -460,7 +461,7 @@ func _funnel_circling(t: Tracker) -> bool:
 	var p := t.marble.global_position
 	var r := Vector2(p.x - c.x, p.z - c.z).length()
 	# Knocked well in already, or still on the entry chute: normal rules.
-	return r > float(f.path_radius) * 0.55 and r < float(f.rim_radius) - 0.2 and p.y < c.y + 0.3
+	return r > float(f.path_radius) * 0.55 and r < float(f.rim_radius) - 0.2 and p.y < c.y + 0.5
 
 
 ## True while a marble is still moving round the bowl after its laps, within the grace time.
@@ -478,7 +479,8 @@ func _funnel_spiralling(t: Tracker) -> bool:
 
 ## Funnel floor height at distance r from the centre.
 static func _bowl_floor_y(f: Dictionary, r: float) -> float:
-	return float(f.rim_y) - float(f.slope) * maxf(float(f.path_radius) - r, 0.0)
+	var rp := float(f.path_radius)
+	return float(f.rim_y) - float(f.slope) * maxf(rp - r, 0.0) + float(f.ring_slope) * maxf(r - rp, 0.0)
 
 
 ## True while a marble is still up on the bowl's surface (not dropping through the hole).

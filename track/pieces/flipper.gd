@@ -5,11 +5,13 @@ extends Node3D
 ## toward the centre gap and down the board at rest; fire() swings it up the board fast,
 ## holds, then lets it fall back.
 ##
-## At rest the arm is solid, so marbles roll along it toward the gap. During a flip its
-## collision is off (a fast kinematic arm, or one switched back on inside a marble, would
-## fling marbles off the track): every marble in its sweep gets a set kick back up the
-## board (kick_speed), angled across to the other side like a real table, and the arm is
-## solid again once it is back at rest with no marble overlapping it.
+## The arm is always solid, so marbles can't roll through it. A fast kinematic arm would
+## fling marbles off the track if the physics engine resolved the hit, so the flip does the
+## hit itself: every marble in the arm's sweep gets a hard kick back up the board (harder
+## toward the tip, like a real flipper), angled across to the other side, and ignores the
+## arm for a moment so the arm can't push it a second time.
+##
+## A bay the player's marble has already passed is switched off (Race skips it).
 
 const GROUP := "flippers"
 ## Arm swing up the board from straight across (degrees), and swing speeds (rad/s).
@@ -25,21 +27,33 @@ const LIFT := 0.15
 const KICK_ACROSS := 0.35
 ## A marble isn't kicked again by the same flipper within this many seconds.
 const COOLDOWN := 0.25
+## Kick strength at the hinge and at the tip, as a share of kick_speed.
+const KICK_HINGE := 0.75
+const KICK_TIP := 1.2
+## Seconds a kicked marble ignores the arm (longer while it still overlaps it).
+const PASS_TIME := 0.15
+## Speed cap (x kick_speed) for marbles near the arm, a safety net against fling-offs.
+const MAX_SPEED := 2.0
 
 ## Speed (m/s) a flip gives a marble back up the board (Race.flipper_kick sets it).
-static var kick_speed := 5.0
+static var kick_speed := 6.0
 
 ## -1 = left side of the track (A), +1 = right (D).
 var side := -1.0
 var length := 1.4
 var rest := 0.5
+## Index of the track piece (bay) this flipper is in.
+var piece_index := -1
+## False once the player's marble is past this bay: fire() does nothing.
+var active := true
 var _arm: AnimatableBody3D
 var _zone: Area3D
+## Marble instance id -> [marble, seconds left ignoring the arm].
+var _passing := {}
 var _angle := 0.0
 var _hold := 0.0
 var _swinging_up := false
 var _last := {}
-var _shape: CollisionShape3D
 
 
 static func create(frame: Transform3D, p_side: float, p_length: float, p_rest: float, mat: Material) -> Flipper:
@@ -70,7 +84,6 @@ func _build(mat: Material) -> void:
 	cs.transform = center
 	cs.set_meta("sfx", "diverter")
 	_arm.add_child(cs)
-	_shape = cs
 	var mesh := CapsuleMesh.new()
 	mesh.radius = RADIUS
 	mesh.height = length + RADIUS * 2.0
@@ -82,36 +95,37 @@ func _build(mat: Material) -> void:
 	mi.transform = center
 	mi.material_override = mat
 	_arm.add_child(mi)
+	# Sweep area: fixed round the hinge (not turning with the arm), covering everywhere
+	# the arm can reach.
 	_zone = Area3D.new()
 	_zone.name = "Zone"
 	_zone.monitorable = false
-	var zcap := CapsuleShape3D.new()
-	zcap.radius = RADIUS + TrackConst.MARBLE_RADIUS + 0.12
-	zcap.height = length + zcap.radius * 2.0
+	var cyl := CylinderShape3D.new()
+	cyl.radius = length + RADIUS + TrackConst.MARBLE_RADIUS + 0.15
+	cyl.height = 1.2
 	var zs := CollisionShape3D.new()
-	zs.shape = zcap
-	zs.transform = center
+	zs.shape = cyl
+	zs.position = Vector3(0, 0.4, 0)
 	_zone.add_child(zs)
-	_arm.add_child(_zone)
-	_zone.body_entered.connect(_on_body_entered)
+	add_child(_zone)
 	_apply_angle()
 
 
 ## Swings this flipper up (ignored while it's already up).
 func fire() -> void:
-	if _hold > 0.0 or _swinging_up:
+	if not active or _hold > 0.0 or _swinging_up:
 		return
 	_swinging_up = true
-	_shape.set_deferred("disabled", true)
-	for b in _zone.get_overlapping_bodies():
-		_kick(b)
+	_hit_sweep()
 
 
 ## Fires every flipper on one side (-1 left / A, +1 right / D) in the scene tree.
-static func fire_side(tree: SceneTree, p_side: float) -> void:
+## from_piece: bays in pieces before this one (already passed by the player) are skipped.
+static func fire_side(tree: SceneTree, p_side: float, from_piece := -1) -> void:
 	for n in tree.get_nodes_in_group(GROUP):
 		var f := n as Flipper
 		if f != null and f.side == p_side:
+			f.active = f.piece_index < 0 or f.piece_index >= from_piece
 			f.fire()
 
 
@@ -120,9 +134,12 @@ func is_up() -> bool:
 
 
 func _physics_process(delta: float) -> void:
+	_update_passing(delta)
+	_cap_speeds()
 	var up := -deg_to_rad(UP_DEG)
 	if _swinging_up:
 		_angle = maxf(up, _angle - SWING_UP * delta)
+		_hit_sweep()
 		if _angle <= up:
 			_swinging_up = false
 			_hold = HOLD
@@ -131,23 +148,66 @@ func _physics_process(delta: float) -> void:
 	elif _angle < rest:
 		_angle = minf(rest, _angle + SWING_DOWN * delta)
 	else:
-		if _shape.disabled and _clear():
-			_shape.disabled = false
 		return
 	_apply_angle()
 
 
-## True when no marble overlaps the arm at rest (safe to make it solid again).
-func _clear() -> bool:
+## Angle (same sense as the arm's) and distance from the hinge of a point, in this
+## flipper's frame.
+func _polar(world: Vector3) -> Vector2:
+	var q := to_local(world)
+	var inward := -side * q.z
+	return Vector2(atan2(q.x, inward), Vector2(q.x, inward).length())
+
+
+## Kicks every marble between the arm's current angle and its top: the part of the board
+## it is about to sweep through (plus a marble's width either side).
+func _hit_sweep() -> void:
+	var up := -deg_to_rad(UP_DEG)
+	var reach := length + RADIUS + TrackConst.MARBLE_RADIUS
+	for body in _zone.get_overlapping_bodies():
+		var rb := body as RigidBody3D
+		if rb == null:
+			continue
+		var pol := _polar(rb.global_position)
+		if pol.y > reach or absf(to_local(rb.global_position).y - LIFT) > 0.5:
+			continue
+		var pad := asin(clampf((RADIUS + TrackConst.MARBLE_RADIUS) / maxf(pol.y, 0.3), 0.0, 1.0))
+		if pol.x < up - pad or pol.x > _angle + pad:
+			continue
+		_kick(rb, clampf(pol.y / length, 0.0, 1.0))
+
+
+## Counts down the marbles ignoring the arm; each is solid to it again once clear.
+func _update_passing(delta: float) -> void:
+	for id in _passing.keys():
+		var entry: Array = _passing[id]
+		var rb := entry[0] as RigidBody3D
+		if not is_instance_valid(rb):
+			_passing.erase(id)
+			continue
+		entry[1] = float(entry[1]) - delta
+		if float(entry[1]) <= 0.0 and _clear_of(rb):
+			rb.remove_collision_exception_with(_arm)
+			_arm.remove_collision_exception_with(rb)
+			_passing.erase(id)
+
+
+## Safety net: nothing near the arm goes faster than MAX_SPEED x kick_speed.
+func _cap_speeds() -> void:
+	var cap := kick_speed * MAX_SPEED
+	for body in _zone.get_overlapping_bodies():
+		var rb := body as RigidBody3D
+		if rb != null and rb.linear_velocity.length() > cap:
+			rb.linear_velocity = rb.linear_velocity.limit_length(cap)
+
+
+## True when a marble doesn't overlap the arm.
+func _clear_of(rb: RigidBody3D) -> bool:
 	var a := _arm.global_transform * Vector3(0, LIFT, 0)
 	var b := _arm.global_transform * Vector3(0, LIFT, -side * length)
-	var reach := RADIUS + TrackConst.MARBLE_RADIUS + 0.02
-	for body in _zone.get_overlapping_bodies():
-		if body is RigidBody3D:
-			var p: Vector3 = (body as Node3D).global_position
-			if p.distance_to(Geometry3D.get_closest_point_to_segment(p, a, b)) < reach:
-				return false
-	return true
+	var p := rb.global_position
+	return p.distance_to(Geometry3D.get_closest_point_to_segment(p, a, b)) > RADIUS + TrackConst.MARBLE_RADIUS + 0.02
 
 
 func _apply_angle() -> void:
@@ -156,21 +216,17 @@ func _apply_angle() -> void:
 	_arm.transform = Transform3D(Basis(Vector3.UP, -side * _angle), Vector3.ZERO)
 
 
-func _on_body_entered(body: Node3D) -> void:
-	if _swinging_up:
-		_kick(body)
-
-
-func _kick(body: Node3D) -> void:
-	var rb := body as RigidBody3D
-	if rb == null:
-		return
+## along: where on the arm it hits, 0 at the hinge to 1 at the tip.
+func _kick(rb: RigidBody3D, along: float) -> void:
 	var now := Time.get_ticks_msec() / 1000.0
 	if now - float(_last.get(rb.get_instance_id(), -10.0)) < COOLDOWN:
 		return
 	_last[rb.get_instance_id()] = now
-	rb.linear_velocity = kick_direction() * kick_speed
+	rb.linear_velocity = kick_direction() * kick_speed * lerpf(KICK_HINGE, KICK_TIP, along)
 	rb.angular_velocity = Vector3.ZERO
+	rb.add_collision_exception_with(_arm)
+	_arm.add_collision_exception_with(rb)
+	_passing[rb.get_instance_id()] = [rb, PASS_TIME]
 
 
 ## World direction of a kick: back up the board and across toward the other side, flat

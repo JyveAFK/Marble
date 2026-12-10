@@ -8,6 +8,31 @@ const NAMES := ["Red", "Orange", "Yellow", "Green", "Teal", "Blue", "Purple", "P
 const COLORS := [Color("e63946"), Color("f4842d"), Color("f6c90e"), Color("3bb273"),
 	Color("1fb5ad"), Color("2f6fde"), Color("8e5bd8"), Color("f06ba8")]
 
+## Jyve's own marble names (Race.marble_names, inspector only). An empty or missing entry
+## keeps the colour name.
+static var custom_names := PackedStringArray()
+
+
+## The name shown for marble i: its custom name if one is set, else its colour.
+static func name_of(i: int) -> String:
+	if i < custom_names.size() and custom_names[i].strip_edges() != "":
+		return custom_names[i].strip_edges()
+	return NAMES[i]
+
+
+## Reads Race.marble_names as saved on a race scene's root node, without building the
+## scene, so the title screen's picker shows the same names as the race.
+static func names_in_scene(path: String) -> PackedStringArray:
+	var scene := load(path) as PackedScene
+	if scene == null:
+		return PackedStringArray()
+	var state := scene.get_state()
+	for j in state.get_node_property_count(0):
+		if state.get_node_property_name(0, j) == &"marble_names":
+			return PackedStringArray(state.get_node_property_value(0, j))
+	return PackedStringArray()
+
+
 ## Index 0-7, also the start lane.
 var index := 0
 var marble_name := ""
@@ -36,12 +61,12 @@ var _quiet_ticks := 0
 static func create(i: int) -> Marble:
 	var m := Marble.new()
 	m.index = i
-	m.marble_name = NAMES[i]
+	m.marble_name = name_of(i)
 	m.color = COLORS[i]
 	m.style = LOOKS[i][0]
 	m.finish = LOOKS[i][1]
 	m.number = i + 1
-	m.name = "Marble%d_%s" % [i + 1, m.marble_name]
+	m.name = "Marble%d_%s" % [i + 1, NAMES[i]]
 	m._build()
 	return m
 

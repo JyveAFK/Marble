@@ -586,6 +586,13 @@ static func _s_shape(kind: String, rng: RandomNumberGenerator) -> PieceSpec:
 
 # --- Funnel spiral -----------------------------------------------------------------------
 
+## The bowl sits this far below the end of its entry chute, so marbles drop off the chute
+## into the bowl and can lap underneath the chute's end instead of being steered inward by it.
+const FUNNEL_DROP := 0.8
+## The bowl's outer ring (path radius out to the rim wall) rises gently towards the wall,
+## so lapping marbles slowly work their way in to the cone.
+const FUNNEL_RING_SLOPE := 0.06
+
 ## dish: the wide, shallow version. A much bigger, flatter bowl where the pack laps round
 ## together for longer before draining through the middle.
 static func _funnel(rng: RandomNumberGenerator, dish := false) -> PieceSpec:
@@ -608,20 +615,25 @@ static func _funnel(rng: RandomNumberGenerator, dish := false) -> PieceSpec:
 	var e := chute.last()
 	var psi0 := -atan(c)
 	var e_dir := Vector3(sin(psi0), 0.0, -cos(psi0))
-	var center := Vector3(e.x - e_dir.x * rp, e.y, e.z - e_dir.z * rp)
+	var y0 := e.y - FUNNEL_DROP
+	var center := Vector3(e.x - e_dir.x * rp, y0, e.z - e_dir.z * rp)
 
 	var poly := chute.copy()
 	var psi := psi0
 	var r := rp
+	var arc := 0.0
 	while true:
 		psi += TrackConst.SAMPLE_STEP / (r * sqrt(1.0 + c * c))
+		arc += TrackConst.SAMPLE_STEP
 		r = rp * exp(-c * (psi - psi0))
 		if r <= re:
 			break
 		var p := center + Vector3(sin(psi), 0.0, -cos(psi)) * r
-		p.y = e.y - k * (rp - r)
+		# The centerline eases down the drop over the first couple of metres (the
+		# marble itself falls; this only keeps the path's tangent from going vertical).
+		p.y = y0 - k * (rp - r) + FUNNEL_DROP * maxf(0.0, 1.0 - arc / 2.0)
 		poly.add(p, Vector3.FORWARD)
-	var y_end := e.y - k * (rp - re)
+	var y_end := y0 - k * (rp - re)
 	var h1 := Vector3(center.x, y_end - 0.45, center.z)
 	var h2 := Vector3(center.x, h1.y - dd, center.z)
 	poly.add(h1, Vector3.DOWN)
@@ -659,13 +671,14 @@ static func _funnel(rng: RandomNumberGenerator, dish := false) -> PieceSpec:
 		spec.add_channel(chute.slice(split_s, lc), "track", true, false)
 	var gap_to := Vector2(e.x - center.x, e.z - center.z).angle()
 	spec.parts.append({"type": "funnel", "center": center, "rim_radius": rim, "path_radius": rp,
-		"hole_radius": rh, "slope": k, "rim_y": e.y, "gap_from": gap_from, "gap_to": gap_to,
+		"hole_radius": rh, "slope": k, "rim_y": y0, "mouth_y": e.y, "ring_slope": FUNNEL_RING_SLOPE,
+		"gap_from": gap_from, "gap_to": gap_to,
 		"circle_time": circle_time,
 		"color": "dish" if dish else "funnel"})
 	spec.add_channel(exit_chute, "track")
 	spec.add_box(exit_chute.xform_at(0.0, 0.3).translated_local(Vector3(-0.08, 0, 0)),
 		Vector3(0.15, 0.6, 2.0 * HW + 0.3), "track", "back_wall")
-	var y_hole := e.y - k * (rp - rh)
+	var y_hole := y0 - k * (rp - rh)
 	spec.bounds.append({"pos": center, "radius": rim + TrackConst.WALL_THICKNESS,
 		"ylo": y_hole - 0.3, "yhi": e.y + TrackConst.BODY_ABOVE, "progress": lc})
 	spec.finish_local(phi)
