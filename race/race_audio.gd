@@ -16,12 +16,16 @@ const IMPACT_FULL := {"marble": 3.0, "peg": 2.5, "diverter": 2.5, "switch": 2.5,
 const IMPACT_GAIN := {"marble": -2.0, "peg": -3.0, "diverter": -3.0, "switch": -3.0, "gate": -2.0,
 	"funnel": -4.0, "track": -6.0}
 const POOL_SIZE := 16
+## Impact sounds allowed per second (a big pack hitting everything at once would
+## otherwise turn into noise). Quiet hits are dropped first when the budget runs low.
+const IMPACTS_PER_SECOND := 24.0
 const MUSIC_DB := 0.0
 ## Music level while not racing (setup, results).
 const MUSIC_DUCKED_DB := -9.0
 
 var _pool: Array[AudioStreamPlayer3D] = []
 var _next := 0
+var _impact_budget := IMPACTS_PER_SECOND * 0.25
 var _cue: AudioStreamPlayer
 var _cue2: AudioStreamPlayer
 var _music: AudioStreamPlayer
@@ -83,9 +87,17 @@ func _free_player() -> AudioStreamPlayer3D:
 	return q
 
 
+func _process(delta: float) -> void:
+	_impact_budget = minf(_impact_budget + IMPACTS_PER_SECOND * delta, IMPACTS_PER_SECOND * 0.25)
+
+
 func _on_impact(kind: String, strength: float, _other: Object, pos: Vector3) -> void:
 	var sound: String = IMPACT_SOUNDS.get(kind, "thud")
 	var level := clampf(strength / float(IMPACT_FULL.get(kind, 3.0)), 0.06, 1.0)
+	# Over budget: drop it. Low on budget: only louder hits get through.
+	if _impact_budget < 1.0 or (_impact_budget < 3.0 and level < 0.4):
+		return
+	_impact_budget -= 1.0
 	var gain := linear_to_db(level) + float(IMPACT_GAIN.get(kind, 0.0))
 	# Harder hits sound a touch brighter.
 	play_at(sound, pos, gain, 0.95 + level * 0.1)

@@ -22,6 +22,8 @@ const CAMERA_TILT_DEG := 8.0
 
 var selected := 0
 var selectable := true
+## Marbles 1..available can be picked; the rest are faded (e.g. a 4-marble race).
+var available := 8
 var _viewport: SubViewport
 var _camera: Camera3D
 var _marbles: Array[MeshInstance3D] = []
@@ -119,7 +121,14 @@ func _home(i: int) -> Vector3:
 
 
 func select(i: int) -> void:
-	selected = clampi(i, 0, Marble.NAMES.size() - 1)
+	selected = clampi(i, 0, mini(available, Marble.NAMES.size()) - 1)
+
+
+## Fades marbles past n (not in this race) and moves the pick into 1..n if needed.
+func set_available(n: int) -> void:
+	available = clampi(n, 1, Marble.NAMES.size())
+	if selected >= available:
+		_pick(0)
 
 
 func _process(delta: float) -> void:
@@ -140,7 +149,9 @@ func _process(delta: float) -> void:
 			mi.rotation.y += deg_to_rad(SPIN) * delta * (1.0 if i % 2 == 0 else -1.0)
 		# The picked marble's name is bigger and bright; the rest are dimmed.
 		var tag := _tags[i]
-		tag.modulate.a = 1.0 if (is_picked or not selectable) else 0.55
+		var out := i >= available
+		mi.transparency = 0.75 if out else 0.0
+		tag.modulate.a = 0.15 if out else (1.0 if (is_picked or not selectable) else 0.55)
 		tag.scale = tag.scale.lerp(Vector3.ONE * (1.35 if is_picked else 1.0), k)
 		tag.outline_modulate = UiStyle.ACCENT if is_picked else Color.BLACK
 
@@ -159,17 +170,17 @@ func _gui_input(event: InputEvent) -> void:
 		_hover = _marble_at((event as InputEventMouseMotion).position)
 		return
 	elif event.is_action_pressed("ui_left"):
-		_pick(posmod(selected - 1, _marbles.size()))
+		_pick(posmod(selected - 1, mini(available, _marbles.size())))
 		accept_event()
 		return
 	elif event.is_action_pressed("ui_right"):
-		_pick(posmod(selected + 1, _marbles.size()))
+		_pick(posmod(selected + 1, mini(available, _marbles.size())))
 		accept_event()
 		return
 	if pos.x < 0.0:
 		return
 	var i := _marble_at(pos)
-	if i >= 0:
+	if i >= 0 and i < available:
 		_pick(i)
 		accept_event()
 

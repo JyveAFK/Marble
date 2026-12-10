@@ -327,6 +327,23 @@ func _init() -> void:
 	check(flip_ok, "a flipper bay has a left and a right flipper that kick back up the board and across")
 	bay_piece.free()
 
+	# Big test fields: the start gate gets a row of 8 slots per 8 marbles and still
+	# validates, and all 32 marbles look different.
+	var gate32 := ObstacleBuilder.start_gate(4)
+	var spawns := 0
+	for part in gate32.parts:
+		if part.type == "marker" and String(part.name).begins_with("Spawn"):
+			spawns += 1
+	var cfg32 := RaceConfig.make(7, 1.0)
+	cfg32.marble_count = 32
+	var lay32 := TrackGenerator.generate(cfg32)
+	var looks := {}
+	for i in Marble.MAX_MARBLES:
+		looks["%s/%s/%s" % [Marble.color_of(i).to_html(), Marble.look_of(i)[0], Marble.look_of(i)[1]]] = true
+	check(spawns == 32 and cfg32.start_rows() == 4 and lay32.ok and TrackValidator.validate(lay32).is_empty()
+		and looks.size() == Marble.MAX_MARBLES and Marble.name_of(8) == "Red 9",
+		"32-marble fields: 4 start rows (32 slots), track validates, 32 different looks")
+
 	# Custom marble names: a blank entry keeps the colour name.
 	Marble.custom_names = PackedStringArray(["Zippy", "", "  "])
 	var names_ok := Marble.name_of(0) == "Zippy" and Marble.name_of(1) == "Orange" \

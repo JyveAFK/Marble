@@ -17,7 +17,40 @@ static var custom_names := PackedStringArray()
 static func name_of(i: int) -> String:
 	if i < custom_names.size() and custom_names[i].strip_edges() != "":
 		return custom_names[i].strip_edges()
-	return NAMES[i]
+	if i < NAMES.size():
+		return NAMES[i]
+	return "%s %d" % [NAMES[i % NAMES.size()], i + 1]
+
+
+## Most marbles a race can have (Race.marble_count, for testing big fields).
+const MAX_MARBLES := 32
+
+
+## Colour of marble i. Marbles 9-32 (test fields) reuse the eight colours, darker,
+## lighter or shifted a little per set of eight.
+static func color_of(i: int) -> Color:
+	var base: Color = COLORS[i % COLORS.size()]
+	match (i / COLORS.size()) % 4:
+		1:
+			return base.darkened(0.3)
+		2:
+			return base.lightened(0.35)
+		3:
+			return Color.from_hsv(fposmod(base.h + 0.05, 1.0), base.s * 0.8, base.v * 0.85)
+	return base
+
+
+## [pattern, finish] of marble i. Marbles 9-32 step through the other patterns and
+## finishes so each set of eight mixes solids, stripes and bands differently.
+static func look_of(i: int) -> Array:
+	var base: Array = LOOKS[i % LOOKS.size()]
+	var set_i := i / LOOKS.size()
+	if set_i == 0:
+		return base
+	var fin_keys: Array = FINISHES.keys()
+	var st: String = STYLES[(STYLES.find(base[0]) + set_i) % STYLES.size()]
+	var fi: String = fin_keys[(fin_keys.find(base[1]) + set_i * 2) % fin_keys.size()]
+	return [st, fi]
 
 
 ## Reads Race.marble_names as saved on a race scene's root node, without building the
@@ -62,11 +95,12 @@ static func create(i: int) -> Marble:
 	var m := Marble.new()
 	m.index = i
 	m.marble_name = name_of(i)
-	m.color = COLORS[i]
-	m.style = LOOKS[i][0]
-	m.finish = LOOKS[i][1]
+	m.color = color_of(i)
+	var look := look_of(i)
+	m.style = look[0]
+	m.finish = look[1]
 	m.number = i + 1
-	m.name = "Marble%d_%s" % [i + 1, NAMES[i]]
+	m.name = "Marble%d_%s" % [i + 1, NAMES[i % NAMES.size()]]
 	m._build()
 	return m
 
@@ -100,15 +134,16 @@ func _build() -> void:
 	mi.mesh = mesh
 	mi.material_override = make_material(color, style, finish, number)
 	# Marbles cast no real shadow (cheaper, and no shadow-map shimmer on web/mobile): the
-	# track's shader darkens the floor under each one instead (see _update_shadow). They
+	# track's shader darkens the floor under each one instead (see update_shadows). They
 	# still receive light and specular.
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 
 
-## Soft shadow under each marble, drawn by the track's shader (track/track.gdshader):
-## the marble's position goes to the global shader uniform marble_shadow_<index> (xyz =
-## centre, w = darkness), and every track surface below it within SHADOW_REACH is darkened.
+## Soft shadow under marbles, drawn by the track's shader (track/track.gdshader): up to
+## SHADOW_SLOTS marbles (the nearest to the camera, see update_shadows) go to the global
+## shader uniforms marble_shadow_0..7 (xyz = centre, w = darkness), and every track
+## surface below one within SHADOW_REACH is darkened.
 ## Being part of the track's own surface, it follows curves, bumps and edges exactly, and
 ## works on every renderer (Decal nodes don't work in Compatibility). Must match the
 ## shader's REACH.
@@ -117,21 +152,23 @@ const SHADOW_ALPHA := 0.55
 const SHADOW_SLOTS := 8
 
 
-func _process(_delta: float) -> void:
-	_update_shadow()
-
-
-func _update_shadow() -> void:
-	if index < 0 or index >= SHADOW_SLOTS:
-		return
-	var p := get_global_transform_interpolated().origin if is_inside_tree() else Vector3.ZERO
-	var w := SHADOW_ALPHA if is_inside_tree() and visible else 0.0
-	RenderingServer.global_shader_parameter_set("marble_shadow_%d" % index, Vector4(p.x, p.y, p.z, w))
-
-
-func _exit_tree() -> void:
-	if index >= 0 and index < SHADOW_SLOTS:
-		RenderingServer.global_shader_parameter_set("marble_shadow_%d" % index, Vector4(0, 0, 0, 0))
+## Puts marble shadows into the track shader's slots: the SHADOW_SLOTS marbles nearest
+## to `from` (the camera) get one; unused slots are cleared. Called by Race every frame.
+static func update_shadows(marbles: Array, from: Vector3) -> void:
+	var near: Array = []
+	for m in marbles:
+		var mb := m as Marble
+		if mb != null and is_instance_valid(mb) and mb.is_inside_tree() and mb.visible:
+			near.append(mb)
+	if near.size() > SHADOW_SLOTS:
+		near.sort_custom(func(a: Marble, b: Marble) -> bool:
+			return a.global_position.distance_squared_to(from) < b.global_position.distance_squared_to(from))
+	for k in SHADOW_SLOTS:
+		var v := Vector4.ZERO
+		if k < near.size():
+			var p := (near[k] as Marble).get_global_transform_interpolated().origin
+			v = Vector4(p.x, p.y, p.z, SHADOW_ALPHA)
+		RenderingServer.global_shader_parameter_set("marble_shadow_%d" % k, v)
 
 
 func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:

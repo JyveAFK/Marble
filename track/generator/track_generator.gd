@@ -25,18 +25,26 @@ var progress := 0.0
 var curves_left := 0
 ## Pinball mode: metres between flipper bays (min, max); x = 0 means no bays.
 var flipper_spacing := Vector2.ZERO
+## Rows of 8 start slots in the start gate (more than 1 only for big test fields).
+var start_rows := 1
 
 
 static func generate(config: RaceConfig) -> TrackLayout:
+	var gen := TrackGenerator.new()
+	gen.start_rows = config.start_rows()
 	if config.pinball:
-		return generate_pinball(config.track_seed, config.length_minutes, config.flipper_min, config.flipper_max)
-	return generate_seed(config.track_seed, config.length_minutes)
+		gen.flipper_spacing = _spacing(config.flipper_min, config.flipper_max)
+	return gen._run(config.track_seed, config.length_minutes)
+
+
+static func _spacing(spacing_min: float, spacing_max: float) -> Vector2:
+	return Vector2(maxf(10.0, spacing_min), maxf(maxf(10.0, spacing_min), spacing_max))
 
 
 ## A Pinball mode track: the classic generator plus a flipper bay every min..max metres.
 static func generate_pinball(p_seed: int, minutes: float, spacing_min: float, spacing_max: float) -> TrackLayout:
 	var gen := TrackGenerator.new()
-	gen.flipper_spacing = Vector2(maxf(10.0, spacing_min), maxf(maxf(10.0, spacing_min), spacing_max))
+	gen.flipper_spacing = _spacing(spacing_min, spacing_max)
 	return gen._run(p_seed, minutes)
 
 
@@ -56,7 +64,7 @@ func _run(p_seed: int, minutes: float) -> TrackLayout:
 	for i in ObstacleBuilder.KINDS.size():
 		layout.obstacle_weights[ObstacleBuilder.KINDS[i]] = weights[i]
 
-	var start := ObstacleBuilder.start_gate()
+	var start := ObstacleBuilder.start_gate(start_rows)
 	start.place(Vector3.ZERO, 0.0)
 	_try_push(start)
 	curves_left = rng.randi_range(1, 2)

@@ -888,29 +888,38 @@ static func _finish_multi(kind: String, full_routes: Array, trough_in: TrackPath
 
 # --- Start and finish --------------------------------------------------------------------
 
-static func start_gate() -> PieceSpec:
+## Start slots per row (one per lane) and the spacing between rows of a big field.
+const START_LANES := 8
+const START_ROW_GAP := 0.6
+
+
+## rows: rows of START_LANES slots ("Spawn1".."SpawnN", row by row from the gate back).
+## Rows past the first lengthen the holding area behind the gate.
+static func start_gate(rows := 1) -> PieceSpec:
 	var base := TrackConst.base_grade()
 	var lanes_hw := 2.4
 	var g_ramp := deg_to_rad(10.0)
 	var spec := PieceSpec.new()
 	spec.kind = "start_gate"
 	spec.family = "gate"
-	var length := 11.0
+	var extra := START_ROW_GAP * float(maxi(rows, 1) - 1)
+	var length := 11.0 + extra
 	spec.path = _straight(Vector3.ZERO, 0.0, length,
-		piecewise([[6.5, g_ramp], [4.5, base]], 5.0), piecewise([[6.5, lanes_hw], [4.5, HW]], 5.0))
+		piecewise([[6.5 + extra, g_ramp], [4.5, base]], 5.0), piecewise([[6.5 + extra, lanes_hw], [4.5, HW]], 5.0))
 	spec.add_channel(spec.path, "start")
 	spec.add_box(spec.path.xform_at(0.0, 0.35).translated_local(Vector3(-0.08, 0, 0)),
 		Vector3(0.15, 0.7, lanes_hw * 2.0 + 0.3), "start", "back_wall")
-	for k in range(1, 8):
+	for k in range(1, START_LANES):
 		var lat := -lanes_hw + 0.6 * k
-		var xf := spec.path.xform_at(1.9, 0.2)
+		var xf := spec.path.xform_at(1.9 + extra * 0.5, 0.2)
 		xf.origin += xf.basis.z * lat
-		spec.add_box(xf, Vector3(3.2, 0.4, 0.05), "start", "lane_divider")
-	spec.add_box(spec.path.xform_at(3.7, 0.25), Vector3(0.1, 0.5, lanes_hw * 2.0), "gate", "release_gate")
-	for k in 8:
-		var xf := spec.path.xform_at(1.9, TrackConst.MARBLE_RADIUS + 0.02)
-		xf.origin += xf.basis.z * (-lanes_hw + 0.3 + 0.6 * k)
-		spec.parts.append({"type": "marker", "xform": xf, "name": "Spawn%d" % (k + 1)})
+		spec.add_box(xf, Vector3(3.2 + extra, 0.4, 0.05), "start", "lane_divider")
+	spec.add_box(spec.path.xform_at(3.7 + extra, 0.25), Vector3(0.1, 0.5, lanes_hw * 2.0), "gate", "release_gate")
+	for row in maxi(rows, 1):
+		for k in START_LANES:
+			var xf := spec.path.xform_at(1.9 + extra - START_ROW_GAP * float(row), TrackConst.MARBLE_RADIUS + 0.02)
+			xf.origin += xf.basis.z * (-lanes_hw + 0.3 + 0.6 * k)
+			spec.parts.append({"type": "marker", "xform": xf, "name": "Spawn%d" % (row * START_LANES + k + 1)})
 	spec.finish_local(0.0)
 	spec.est_time = spec.length / 3.0
 	spec.camera_hint = "start"

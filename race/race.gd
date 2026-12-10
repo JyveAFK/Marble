@@ -17,6 +17,8 @@ extends Node3D
 ## exit code 1 if a marble didn't finish or there were more than --max_resets=4 resets)
 ## --shot=path.png --shot_at=seconds (screenshot during the race, then quit; with
 ## --shot_results the shot is of the end card instead; without --autostart, of the setup)
+## --marbles=N race N marbles (Race.marble_count), --half (half of them),
+## --fixed_lanes (marble i in start slot i)
 ## --names=A,B,... custom marble names (as Race.marble_names; blank keeps the colour)
 ## --timescale=N (run N times faster, for checking long races)
 ## --time=N time of day for this run (Daylight.NAMES: 0 clock, 1 morning, 2 midday,
@@ -54,6 +56,12 @@ const REPORT_TAIL := 120.0
 ## Your own names for marbles 1-8, in order (inspector only for now; the player can't
 ## change them). A blank or missing entry keeps the colour name (Red, Orange...).
 @export var marble_names := PackedStringArray(["", "", "", "", "", "", "", ""])
+## Random start slots every race. Off: marble 1 in slot 1, marble 2 in slot 2 and so on.
+@export var random_start_lanes := true
+## Marbles in a full race (testing big fields; 8 is the normal game). Above 8 the start
+## gate gets extra rows and marbles 9+ get generated looks. The setup page's "Marbles"
+## option can halve it (8 -> 4: always marbles 1-4).
+@export_range(2, 32) var marble_count := 8
 
 @export_group("Pinball mode")
 ## Metres along the track between flipper bays (each gap picked by the seed in this range).
@@ -120,6 +128,9 @@ var season_result := {}
 ## Pinball mode: the camera follows whoever is leading until the player picks a marble to
 ## watch (arrow keys, < >, 1-8); Space goes back to following the leader.
 var follow_leader := true
+## --report: average physics frame time while racing (for big-field checks).
+var _phys_ms := 0.0
+var _phys_ticks := 0
 var _lead_candidate := -1
 var _lead_time := 0.0
 var _autoflip := 0.0
@@ -161,6 +172,12 @@ func _ready() -> void:
 	if _cli.has("pinball"):
 		config.pinball = true
 	Marble.use_stats = use_marble_stats
+	if _cli.has("fixed_lanes"):
+		random_start_lanes = false
+	if _cli.has("marbles"):
+		marble_count = clampi(int(_cli.marbles), 2, Marble.MAX_MARBLES)
+	if _cli.has("half"):
+		config.half_field = true
 	if _cli.has("names"):
 		marble_names = PackedStringArray(String(_cli.names).split(","))
 	Marble.custom_names = marble_names
@@ -201,12 +218,17 @@ func start_race() -> void:
 	var my_id := _build_id
 	state = State.BUILDING
 	_clear_marbles()
+	config.marble_count = field_size(config.half_field)
+	config.player_marble = clampi(config.player_marble, 0, config.marble_count - 1)
+	bet_marble = clampi(bet_marble, 0, config.marble_count - 1)
 	cam.flow = null
 	finish_order.clear()
 	finish_times.clear()
 	points.clear()
 	first_finish = -1.0
 	race_time = 0.0
+	_phys_ms = 0.0
+	_phys_ticks = 0
 	end_time = -1.0
 	next_countdown = -1.0
 	bet_result = {}
@@ -250,32 +272,47 @@ func _clear_marbles() -> void:
 	for m in marbles:
 		m.queue_free()
 	marbles.clear()
+	Marble.update_shadows([], Vector3.ZERO)
 
 
 func _spawn_marbles() -> void:
 	var start := builder.pieces[0]
-	# Random start lanes every race (repeatable per seed in --report runs).
-	var lanes := [0, 1, 2, 3, 4, 5, 6, 7]
-	var rng := RandomNumberGenerator.new()
-	if report_mode:
-		rng.seed = config.track_seed
-	else:
-		rng.randomize()
-	for i in range(lanes.size() - 1, 0, -1):
-		var j := rng.randi_range(0, i)
-		var tmp: int = lanes[i]
-		lanes[i] = lanes[j]
-		lanes[j] = tmp
-	for i in 8:
+	var n := config.marble_count
+	# Start slots, front row first. Random (repeatable per seed in --report runs) or, with
+	# random_start_lanes off, marble i in slot i.
+	var slots := []
+	for k in maxi(n, ObstacleBuilder.START_LANES):
+		slots.append(k)
+	if random_start_lanes:
+		var rng := RandomNumberGenerator.new()
+		if report_mode:
+			rng.seed = config.track_seed
+		else:
+			rng.randomize()
+		for i in range(slots.size() - 1, 0, -1):
+			var j := rng.randi_range(0, i)
+			var tmp: int = slots[i]
+			slots[i] = slots[j]
+			slots[j] = tmp
+	for i in n:
 		var m := Marble.create(i)
-		var marker := start.get_node("Spawn%d" % (lanes[i] + 1)) as Marker3D
+		var marker := start.get_node("Spawn%d" % (int(slots[i]) + 1)) as Marker3D
 		marbles_root.add_child(m)
 		m.global_position = marker.global_position
 		m.reset_physics_interpolation()
 		marbles.append(m)
 
 
+## Marbles in this race: marble_count, or half of it with the setup page's "Marbles" option.
+func field_size(half: bool) -> int:
+	var n := clampi(marble_count, 2, Marble.MAX_MARBLES)
+	return maxi(2, n / 2) if half else n
+
+
 func _physics_process(delta: float) -> void:
+	if report_mode and state == State.RACING:
+		_phys_ms += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
+		_phys_ticks += 1
 	match state:
 		State.COUNTDOWN:
 			flow.update(delta, false)
@@ -305,6 +342,7 @@ func _physics_process(delta: float) -> void:
 
 
 func _process(delta: float) -> void:
+	Marble.update_shadows(marbles, cam.global_position if cam != null else Vector3.ZERO)
 	cam.switch_time = camera_switch_time
 	if config.pinball and follow_leader and flow != null and state >= State.COUNTDOWN:
 		var lead := leader()
@@ -368,7 +406,8 @@ func _on_finish_line(body: Node3D) -> void:
 	if first_finish < 0.0:
 		first_finish = race_time
 	var in_window := race_time <= first_finish + finish_window
-	points[m.index] = POINTS[finish_order.size()] if in_window else 0
+	var place := finish_order.size()
+	points[m.index] = int(POINTS[place]) if in_window and place < POINTS.size() else 0
 	finish_order.append(m.index)
 	hud.on_finished(m, finish_order.size(), race_time, points[m.index])
 	audio.finished(finish_order.size(), m.index == config.player_marble)
@@ -449,7 +488,8 @@ func _finish_report() -> void:
 	state = State.SETUP
 	var report := {"seed": config.track_seed, "minutes": config.length_minutes, "target": layout.target_time,
 		"estimate": layout.est_time(), "first": first_finish, "results": results(),
-		"speeds": flow.measured_speeds(), "switches": _switch_report()}
+		"speeds": flow.measured_speeds(), "switches": _switch_report(),
+		"marbles": marbles.size(), "physics_ms": _phys_ms / maxf(float(_phys_ticks), 1.0)}
 	print_report(report)
 	race_done.emit(report)
 	if _cli.has("report"):
@@ -476,6 +516,7 @@ func _switch_report() -> Array:
 static func print_report(r: Dictionary) -> void:
 	print("Race seed %d, %.0f min: target %.0fs, generator estimate %.0fs, winner %.1fs" % [
 		r.seed, r.minutes, r.target, r.estimate, r.first])
+	print("  %d marbles, physics frame %.3f ms average while racing" % [int(r.get("marbles", 8)), float(r.get("physics_ms", 0.0))])
 	for row in r.results:
 		var t: float = row.time
 		print("  %d. %-7s %s  %2d pts  %d resets  top %.1f m/s  passed %d  passed by %d  %d spins" % [row.place, row.name,
