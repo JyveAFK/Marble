@@ -36,6 +36,8 @@ const LOADING_IMAGE := "res://LuvDGodot.png"
 @export_group("")
 
 const ROW_H := 26.0
+## Touch flipper pads (pinball mode on touch screens), in pixels at the 1280x720 base size.
+const PAD_SIZE := Vector2(190, 170)
 ## Big fields (more than COMPACT_ROWS + 1 marbles): the standings and the results list
 ## show the top COMPACT_ROWS plus your marble.
 const COMPACT_ROWS := 7
@@ -78,6 +80,8 @@ var _colours_box: HFlowContainer
 var _pick_title: Label
 ## Pinball mode: flipper icon that pulses as the watched marble nears a flipper bay.
 var _flip_icon: Control
+## Pinball mode on touch screens: left and right flipper pads in the bottom corners.
+var _flip_pads: Array[FlipperPad] = []
 var _flip_time := 0.0
 var _clock: Label
 var _toast: Label
@@ -121,6 +125,8 @@ func _hide_all() -> void:
 	_standings_panel.visible = false
 	_clock.visible = false
 	_watch_bar.visible = false
+	for pad in _flip_pads:
+		pad.visible = false
 	_results.visible = false
 	_message.visible = false
 	_toast.visible = false
@@ -508,6 +514,25 @@ func _make_race_ui() -> void:
 	_flip_icon.visible = false
 	add_child(_flip_icon)
 	_watch_bar.add_child(_button("Overview", func() -> void: race.cam.toggle_overview()))
+	for side: float in [-1.0, 1.0]:
+		var pad := FlipperPad.new()
+		pad.side = side
+		var corner: Control.LayoutPreset = Control.PRESET_BOTTOM_LEFT if side < 0.0 else Control.PRESET_BOTTOM_RIGHT
+		pad.set_anchors_and_offsets_preset(corner)
+		pad.grow_horizontal = Control.GROW_DIRECTION_END if side < 0.0 else Control.GROW_DIRECTION_BEGIN
+		pad.grow_vertical = Control.GROW_DIRECTION_BEGIN
+		if side < 0.0:
+			pad.offset_left = 16
+			pad.offset_right = 16 + PAD_SIZE.x
+		else:
+			pad.offset_left = -16 - PAD_SIZE.x
+			pad.offset_right = -16
+		pad.offset_top = -16 - PAD_SIZE.y
+		pad.offset_bottom = -16
+		pad.fired.connect(func(s: float) -> void: race.flip(s))
+		pad.visible = false
+		add_child(pad)
+		_flip_pads.append(pad)
 
 
 ## One standings row (built once per marble; placed and styled in _refresh_standings).
@@ -557,6 +582,8 @@ func show_race() -> void:
 	_standings_panel.visible = true
 	_clock.visible = true
 	_watch_bar.visible = true
+	for pad in _flip_pads:
+		pad.visible = race.show_flipper_pads()
 	for b in _watch_bar.get_children():
 		if b is Button and (b as Button).text == "Leader":
 			b.visible = race.config.pinball
@@ -904,6 +931,8 @@ func _change_marble() -> void:
 
 func show_results(rows: Array) -> void:
 	_stop_button.visible = race.next_countdown > 0.0
+	for pad in _flip_pads:
+		pad.visible = false
 	var mine: Dictionary = {}
 	for r: Dictionary in rows:
 		if r.player:
