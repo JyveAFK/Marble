@@ -210,7 +210,7 @@ func update(delta: float, active: bool) -> void:
 		if time >= _next_rule_time:
 			_next_rule_time = time + rule_interval
 			for t in trackers:
-				t.rule_place = t.place
+				t.rule_place = rule_for_place(t.place)
 		_track_stats(delta)
 	for t in trackers:
 		if not active:
@@ -568,6 +568,15 @@ func _steer_to_gap(t: Tracker, piece: TrackPiece) -> void:
 	var v_lat := t.marble.linear_velocity.dot(r)
 	var a := clampf((target - lat) * GAP_STEER_K - v_lat * GAP_STEER_DAMP, -GAP_STEER_MAX, GAP_STEER_MAX)
 	t.marble.apply_central_force(r * a * t.marble.mass)
+
+
+## Which place's rule a marble in place p (0 = 1st) gets. Big fields (more than 8)
+## repeat the rules of 2nd-8th down the pack; only the leader gets 1st's slowdown.
+static func rule_for_place(p: int) -> int:
+	var n := PLACE_SPEED.size()
+	if p < n:
+		return p
+	return 1 + (p - 1) % (n - 1)
 
 
 func _place_speed(t: Tracker) -> float:

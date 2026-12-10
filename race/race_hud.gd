@@ -71,6 +71,7 @@ var _bet_label: Label
 var _mode_opt: OptionButton
 ## Setup "Marbles": full field or half (marbles 1-4 of 8).
 var _field_opt: OptionButton
+var _pick_title: Label
 ## Pinball mode: flipper icon that pulses as the watched marble nears a flipper bay.
 var _flip_icon: Control
 var _flip_time := 0.0
@@ -255,6 +256,7 @@ func _make_setup() -> void:
 	bet_row.add_child(_coins_label)
 
 	var pl := UiStyle.label("Pick your marble", 22)
+	_pick_title = pl
 	pl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	page.add_child(pl)
 	_picker = MarblePicker.new()
@@ -333,7 +335,11 @@ func _hide_options() -> void:
 func _pick(i: int) -> void:
 	_picked = i
 	_picker.select(i)
-	_picked_label.text = "%d %s  (%s %s)" % [i + 1, Marble.name_of(i), Marble.LOOKS[i][1], Marble.LOOKS[i][0]]
+	if _picker.colour_only:
+		var team := race.field_size(_field_opt.selected == 1) / Marble.NAMES.size()
+		_picked_label.text = "Team %s  (%d marbles, best one scores)" % [Marble.NAMES[i], team]
+	else:
+		_picked_label.text = "%d %s  (%s %s)" % [i + 1, Marble.name_of(i), Marble.LOOKS[i][1], Marble.LOOKS[i][0]]
 	_picked_label.add_theme_color_override("font_color", (Marble.COLORS[i] as Color).lightened(0.3))
 	var c: Color = Marble.COLORS[i]
 	for k in _stat_pips.size():
@@ -376,7 +382,11 @@ func show_setup() -> void:
 ## Marbles option: fades the marbles not racing in the picker and the bet list.
 func _update_field() -> void:
 	var n := race.field_size(_field_opt.selected == 1)
+	# Big fields: you back a colour, not a numbered marble.
+	_picker.set_colour_only(n > Marble.NAMES.size())
+	_pick_title.text = "Pick your colour" if _picker.colour_only else "Pick your marble"
 	_picker.set_available(n)
+	_pick(_picker.selected)
 	if _picked >= _picker.available:
 		_pick(_picker.selected)
 	for k in _bet_marble.item_count:
@@ -398,6 +408,7 @@ func _on_start() -> void:
 	c.player_marble = _picked
 	c.pinball = _mode_opt.selected == 1
 	c.half_field = _field_opt.selected == 1
+	GameSettings.set_option("half_field", c.half_field)
 	race.bet_marble = _bet_marble.selected
 	race.bet_choice = _bet_stake.selected
 	race.bet_top3 = _bet_kind.selected == 1
@@ -455,7 +466,7 @@ func _make_race_ui() -> void:
 	_watch_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_watch_bar.add_child(_watch_label)
 	_watch_bar.add_child(_button(">", func() -> void: race.watch(race.watched + 1)))
-	_watch_bar.add_child(_button("Mine", func() -> void: race.watch(race.config.player_marble)))
+	_watch_bar.add_child(_button("Mine", func() -> void: race.watch(race.my_marble())))
 	_watch_bar.add_child(_button("Leader", func() -> void: race.watch_leader()))
 	_flip_icon = FlipperIcon.new()
 	_flip_icon.custom_minimum_size = Vector2(120, 56)
@@ -536,21 +547,21 @@ func show_race() -> void:
 
 
 func on_watch(m: Marble) -> void:
-	var mine: bool = m.index == race.config.player_marble
+	var mine: bool = race.is_mine(m.index)
 	var what := "Leader" if race.config.pinball and race.follow_leader else "Watching"
 	_watch_label.text = "%s %s%s" % [what, m.marble_name, " (yours)" if mine else ""]
 	_watch_label.add_theme_color_override("font_color", m.color.lightened(0.3))
 
 
-func on_finished(m: Marble, place: int, time: float, pts: int) -> void:
+func on_finished(m: Marble, place: int, time: float, pts: int, first_mine := false) -> void:
 	if place == 1:
 		_show_toast("%s wins in %.1fs! 10 second finish window open" % [m.marble_name, time])
-	elif m.index == race.config.player_marble:
+	elif first_mine:
 		_show_toast("Your marble finished %s%s" % [_ordinal(place), "" if pts > 0 else " (too late for points)"])
 
 
 func on_reset(m: Marble, reason: String) -> void:
-	if m.index == race.watched or m.index == race.config.player_marble:
+	if m.index == race.watched or race.is_mine(m.index):
 		_show_toast("%s %s: back to the checkpoint" % [m.marble_name, "fell off" if reason != "stuck" else "got stuck"])
 
 
@@ -649,8 +660,9 @@ func _refresh_standings() -> void:
 	# Your place, so the list can show the top 8 when you're in it.
 	var my_place := 0
 	for k in order.size():
-		if (order[k].marble as Marble).index == race.config.player_marble:
+		if race.is_mine((order[k].marble as Marble).index):
 			my_place = k + 1
+			break
 	var top := COMPACT_ROWS + 1 if my_place <= COMPACT_ROWS + 1 else COMPACT_ROWS
 	for t in order:
 		place += 1
@@ -658,12 +670,14 @@ func _refresh_standings() -> void:
 		if not _rows.has(m.index):
 			continue
 		var r: Dictionary = _rows[m.index]
-		var mine: bool = m.index == race.config.player_marble
+		var mine: bool = race.is_mine(m.index)
 		# Compact list: top COMPACT_ROWS, then your marble in the last row.
 		var slot := place - 1
 		if compact and place > top:
-			(r.root as Control).visible = mine
-			if not mine:
+			# Only your best placed marble gets the last row.
+			var shown_mine := mine and place == my_place
+			(r.root as Control).visible = shown_mine
+			if not shown_mine:
 				continue
 			slot = COMPACT_ROWS
 		else:
@@ -862,6 +876,7 @@ func show_results(rows: Array) -> void:
 	for r: Dictionary in rows:
 		if r.player:
 			mine = r
+			break
 	var c: Color = mine.get("color", UiStyle.ACCENT)
 	_card.add_theme_stylebox_override("panel", UiStyle.card_box(c))
 	var place: int = mine.get("place", 0)

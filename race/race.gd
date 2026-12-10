@@ -20,6 +20,7 @@ extends Node3D
 ## --marbles=N race N marbles (Race.marble_count), --half (half of them),
 ## --fixed_lanes (marble i in start slot i)
 ## --names=A,B,... custom marble names (as Race.marble_names; blank keeps the colour)
+## --race_speed=N (Race.race_speed)
 ## --timescale=N (run N times faster, for checking long races)
 ## --time=N time of day for this run (Daylight.NAMES: 0 clock, 1 morning, 2 midday,
 ## 3 golden hour, 4 night, 5 black)
@@ -62,6 +63,11 @@ const REPORT_TAIL := 120.0
 ## gate gets extra rows and marbles 9+ get generated looks. The setup page's "Marbles"
 ## option can halve it (8 -> 4: always marbles 1-4).
 @export_range(2, 32) var marble_count := 8
+## Whole-race speed: 2.0 runs the race twice as fast (the physics steps stay the same
+## size, so marbles take exactly the same paths, just sooner). From the gate opening to
+## the end of the race; menus and the countdown run at normal speed. Clock and times are
+## in race seconds.
+@export_range(0.25, 4.0, 0.05) var race_speed := 1.0
 
 @export_group("Pinball mode")
 ## Metres along the track between flipper bays (each gap picked by the seed in this range).
@@ -129,6 +135,8 @@ var season_result := {}
 ## watch (arrow keys, < >, 1-8); Space goes back to following the leader.
 var follow_leader := true
 ## --report: average physics frame time while racing (for big-field checks).
+## Engine.time_scale outside races (1, or --timescale for test runs).
+var _base_time_scale := 1.0
 var _phys_ms := 0.0
 var _phys_ticks := 0
 var _lead_candidate := -1
@@ -176,6 +184,7 @@ func _ready() -> void:
 		random_start_lanes = false
 	if _cli.has("marbles"):
 		marble_count = clampi(int(_cli.marbles), 2, Marble.MAX_MARBLES)
+	config.half_field = GameSettings.half_field
 	if _cli.has("half"):
 		config.half_field = true
 	if _cli.has("names"):
@@ -185,9 +194,12 @@ func _ready() -> void:
 		for k in ["standings_dots", "standings_player_bar", "standings_mono_gap", "standings_gap_seconds",
 				"standings_animate", "standings_card", "standings_medals"]:
 			hud.set(k, true)
+	if _cli.has("race_speed"):
+		race_speed = clampf(float(_cli.race_speed), 0.25, 4.0)
 	if _cli.has("timescale"):
 		# Dev aid for recording or checking long races: run the game N times faster.
-		Engine.time_scale = float(_cli.timescale)
+		_base_time_scale = float(_cli.timescale)
+		Engine.time_scale = _base_time_scale
 		Engine.max_physics_steps_per_frame = 32
 	audio = RaceAudio.new()
 	audio.name = "Audio"
@@ -212,6 +224,7 @@ func _ready() -> void:
 
 ## Builds the track for the current config and lines the marbles up behind the gate.
 func start_race() -> void:
+	_set_race_speed(false)
 	GameSettings.session_seed = config.track_seed
 	_apply_graphics()
 	_build_id += 1
@@ -382,7 +395,16 @@ func stop_countdown() -> void:
 	next_countdown = -1.0
 
 
+## Race speed on (from the gate opening) or back to normal.
+func _set_race_speed(on: bool) -> void:
+	var k := race_speed if on else 1.0
+	Engine.time_scale = _base_time_scale * k
+	# Enough physics steps per rendered frame for the faster clock (down to ~20 fps).
+	Engine.max_physics_steps_per_frame = maxi(8, ceili(Engine.time_scale * 3.0))
+
+
 func _open_gate() -> void:
+	_set_race_speed(true)
 	var gate := builder.pieces[0].get_node_or_null("ReleaseGate") as AnimatableBody3D
 	if gate == null:
 		return
@@ -409,20 +431,23 @@ func _on_finish_line(body: Node3D) -> void:
 	var place := finish_order.size()
 	points[m.index] = int(POINTS[place]) if in_window and place < POINTS.size() else 0
 	finish_order.append(m.index)
-	hud.on_finished(m, finish_order.size(), race_time, points[m.index])
-	audio.finished(finish_order.size(), m.index == config.player_marble)
+	# Your marble's (or your colour's first) finish gets the chime and the toast.
+	var first_mine := is_mine(m.index) and _team_finished() == 1
+	hud.on_finished(m, finish_order.size(), race_time, points[m.index], first_mine)
+	audio.finished(finish_order.size(), first_mine)
 	if state == State.FINISHED:
 		hud.refresh_results(results())
 
 
 func _end_race() -> void:
+	_set_race_speed(false)
 	state = State.FINISHED
 	end_time = race_time
 	races_run += 1
-	session_points += int(points.get(config.player_marble, 0))
+	session_points += int(points.get(my_marble(), 0))
 	_settle_bet()
 	if seasons_enabled and not report_mode:
-		season_result = Betting.add_race(points, config.player_marble, season_length)
+		season_result = Betting.add_race(colour_points(), config.player_marble, season_length)
 	if not report_mode:
 		next_countdown = next_race_delay
 	hud.show_results(results())
@@ -453,14 +478,61 @@ func refund_bet() -> void:
 func _settle_bet() -> void:
 	if bet.is_empty():
 		return
+	# A bet is on a marble, or with colour teams on its colour's best finisher.
 	var place := 0
 	for row: Dictionary in results():
-		if row.index == int(bet.marble):
+		if row.index == int(bet.marble) or (colour_teams() and int(row.index) % Marble.NAMES.size() == int(bet.marble)):
 			place = row.place
+			break
 	bet_result = Betting.settle(bet, place)
 	bet_result.bet = bet
 	bet_result.place = place
 	bet = {}
+
+
+## Big fields (more than 8 marbles): the player backs a colour (config.player_marble =
+## its index 0-7) and every marble of that colour races for them; the best placed one
+## scores.
+func colour_teams() -> bool:
+	return marbles.size() > Marble.NAMES.size() or config.marble_count > Marble.NAMES.size()
+
+
+## True for the player's marble, or any marble of the player's colour with colour teams.
+func is_mine(i: int) -> bool:
+	if colour_teams():
+		return i % Marble.NAMES.size() == config.player_marble
+	return i == config.player_marble
+
+
+## The player's marble that counts: theirs, or their colour's best placed one.
+func my_marble() -> int:
+	if not colour_teams() or flow == null:
+		return config.player_marble
+	for t in flow.standings(finish_order):
+		if is_mine(t.marble.index):
+			return t.marble.index
+	return config.player_marble
+
+
+## How many of the player's marbles have finished.
+func _team_finished() -> int:
+	var n := 0
+	for i: int in finish_order:
+		if is_mine(i):
+			n += 1
+	return n
+
+
+## Points by colour (0-7) for seasons: each colour's best finisher with colour teams,
+## else each marble's own points.
+func colour_points() -> Dictionary:
+	if not colour_teams():
+		return points
+	var out := {}
+	for i: int in points:
+		var c := i % Marble.NAMES.size()
+		out[c] = maxi(int(out.get(c, 0)), int(points[i]))
+	return out
 
 
 ## One row per marble, in race order.
@@ -472,7 +544,7 @@ func results() -> Array:
 		var i := t.marble.index
 		rows.append({"place": place, "index": i, "name": t.marble.marble_name, "color": t.marble.color,
 			"time": finish_times.get(i, -1.0), "points": points.get(i, 0), "resets": t.resets,
-			"player": i == config.player_marble, "max_speed": t.max_speed, "overtakes": t.overtakes,
+			"player": is_mine(i), "max_speed": t.max_speed, "overtakes": t.overtakes,
 			"overtaken": t.overtaken, "spins": t.spins()})
 	return rows
 
@@ -533,7 +605,7 @@ static func print_report(r: Dictionary) -> void:
 func _player_piece() -> int:
 	if flow == null or marbles.is_empty():
 		return -1
-	var t := flow.tracker_of(marbles[config.player_marble])
+	var t := flow.tracker_of(marbles[my_marble()])
 	return t.piece if t != null else -1
 
 
@@ -595,7 +667,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if config.pinball:
 			watch_leader()
 		else:
-			watch(config.player_marble)
+			watch(my_marble())
 	elif k == KEY_O:
 		cam.toggle_overview()
 	elif k == KEY_R and state >= State.COUNTDOWN:
@@ -611,6 +683,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 ## Leaves the race (if one is on) and shows the setup panel.
 func back_to_setup() -> void:
+	_set_race_speed(false)
 	refund_bet()
 	_build_id += 1
 	state = State.SETUP
@@ -624,6 +697,7 @@ func back_to_setup() -> void:
 
 
 func go_to_title() -> void:
+	_set_race_speed(false)
 	refund_bet()
 	get_tree().change_scene_to_file(TITLE_SCENE)
 

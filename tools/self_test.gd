@@ -344,6 +344,12 @@ func _init() -> void:
 		and looks.size() == Marble.MAX_MARBLES and Marble.name_of(8) == "Red 9",
 		"32-marble fields: 4 start rows (32 slots), track validates, 32 different looks")
 
+	# Big fields repeat the 2nd-8th place rules down the pack; only 1st gets 1st's rule.
+	var rules_ok := TrackFlow.rule_for_place(0) == 0 and TrackFlow.rule_for_place(7) == 7 \
+		and TrackFlow.rule_for_place(8) == 1 and TrackFlow.rule_for_place(14) == 7 \
+		and TrackFlow.rule_for_place(15) == 1 and TrackFlow.rule_for_place(31) == 3
+	check(rules_ok, "places 9+ repeat the rules of places 2-8")
+
 	# Custom marble names: a blank entry keeps the colour name.
 	Marble.custom_names = PackedStringArray(["Zippy", "", "  "])
 	var names_ok := Marble.name_of(0) == "Zippy" and Marble.name_of(1) == "Orange" \

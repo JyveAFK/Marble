@@ -24,6 +24,8 @@ var selected := 0
 var selectable := true
 ## Marbles 1..available can be picked; the rest are faded (e.g. a 4-marble race).
 var available := 8
+## Big fields: pick a colour (no numbers shown).
+var colour_only := false
 var _viewport: SubViewport
 var _camera: Camera3D
 var _marbles: Array[MeshInstance3D] = []
@@ -92,6 +94,8 @@ func _ready() -> void:
 		tag.position = _home(i) + Vector3(0.0, TAG_Y, 0.0)
 		_viewport.add_child(tag)
 		_tags.append(tag)
+	if colour_only:
+		_refresh_looks()
 
 
 ## Backs the camera off far enough that the whole row fits both the width and the height
@@ -116,19 +120,38 @@ func _fit_camera() -> void:
 	_camera.rotation.x = -tilt
 
 
+## Resting place of marble i: the available marbles in a row, centred.
 func _home(i: int) -> Vector3:
-	return Vector3((float(i) - 3.5) * SPACING, 0.0, 0.0)
+	return Vector3((float(i) - float(available - 1) * 0.5) * SPACING, 0.0, 0.0)
 
 
 func select(i: int) -> void:
 	selected = clampi(i, 0, mini(available, Marble.NAMES.size()) - 1)
 
 
-## Fades marbles past n (not in this race) and moves the pick into 1..n if needed.
+## Shows only marbles 1..n (the ones in this race), centred, and moves the pick into
+## 1..n if needed.
 func set_available(n: int) -> void:
 	available = clampi(n, 1, Marble.NAMES.size())
 	if selected >= available:
 		_pick(0)
+
+
+## Big fields: you back a colour, so the marbles show no number and the tags just the
+## colour.
+func set_colour_only(on: bool) -> void:
+	if on == colour_only or _marbles.is_empty():
+		colour_only = on
+		return
+	colour_only = on
+	_refresh_looks()
+
+
+func _refresh_looks() -> void:
+	for i in _marbles.size():
+		_marbles[i].material_override = Marble.make_material(Marble.COLORS[i], Marble.LOOKS[i][0],
+			Marble.LOOKS[i][1], 0 if colour_only else i + 1)
+		_tags[i].text = Marble.NAMES[i] if colour_only else "%d %s" % [i + 1, Marble.name_of(i)]
 
 
 func _process(delta: float) -> void:
@@ -150,8 +173,10 @@ func _process(delta: float) -> void:
 		# The picked marble's name is bigger and bright; the rest are dimmed.
 		var tag := _tags[i]
 		var out := i >= available
-		mi.transparency = 0.75 if out else 0.0
-		tag.modulate.a = 0.15 if out else (1.0 if (is_picked or not selectable) else 0.55)
+		mi.visible = not out
+		tag.visible = not out
+		tag.position = tag.position.lerp(_home(i) + Vector3(0.0, TAG_Y, 0.0), k)
+		tag.modulate.a = 1.0 if (is_picked or not selectable) else 0.55
 		tag.scale = tag.scale.lerp(Vector3.ONE * (1.35 if is_picked else 1.0), k)
 		tag.outline_modulate = UiStyle.ACCENT if is_picked else Color.BLACK
 
@@ -199,7 +224,7 @@ func _marble_at(p: Vector2) -> int:
 	var best := -1
 	var best_d := INF
 	var reach := (_camera.unproject_position(_home(1)) - _camera.unproject_position(_home(0))).length() * 0.55
-	for i in _marbles.size():
+	for i in mini(available, _marbles.size()):
 		var d := _camera.unproject_position(_marbles[i].global_position).distance_to(vp)
 		if d < best_d:
 			best_d = d
