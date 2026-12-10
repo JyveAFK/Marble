@@ -216,7 +216,7 @@ func _init() -> void:
 	check(coarse_ok, "coarse funnel search finds the nearest path sample")
 
 	# Flipper input actions: keys, gamepad shoulders and triggers on each side.
-	Race._add_flip_actions()
+	FlipInput.ensure_actions()
 	var pads_ok := true
 	for pair: Array in [[&"flip_left", KEY_A, JOY_BUTTON_LEFT_SHOULDER], [&"flip_right", KEY_D, JOY_BUTTON_RIGHT_SHOULDER]]:
 		var has_key := false

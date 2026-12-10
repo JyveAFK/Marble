@@ -32,7 +32,7 @@ jobs:
             echo "::error::GDScript errors or warnings (see above)"; exit 1
           fi
       - name: Self test
-        run: ./godot --headless -s res://tools/self_test.gd
+        run: timeout 600 ./godot --headless -s res://tools/self_test.gd
       - name: Validate 200 seeds per race length
         run: ./godot --headless -s res://tools/validate_tracks.gd -- --seeds=200 --lengths=1,3,5,10
       - name: Build benchmark (10 minute track)
