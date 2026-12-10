@@ -5,16 +5,17 @@ extends Node3D
 ## toward the centre gap and down the board at rest; fire() swings it up the board fast,
 ## holds, then lets it fall back.
 ##
-## The arm is a kinematic body, so marbles bounce off it and rest on it. While it swings
-## up its collision is off (a fast kinematic arm would fling marbles off the track):
-## instead every marble in its sweep gets a set kick back up the board (kick_speed),
-## angled across to the other side like a real table.
+## At rest the arm is solid, so marbles roll along it toward the gap. During a flip its
+## collision is off (a fast kinematic arm, or one switched back on inside a marble, would
+## fling marbles off the track): every marble in its sweep gets a set kick back up the
+## board (kick_speed), angled across to the other side like a real table, and the arm is
+## solid again once it is back at rest with no marble overlapping it.
 
 const GROUP := "flippers"
 ## Arm swing up the board from straight across (degrees), and swing speeds (rad/s).
 const UP_DEG := 25.0
 const SWING_UP := 20.0
-const SWING_DOWN := 7.0
+const SWING_DOWN := 4.0
 ## Seconds the arm stays up after a flip.
 const HOLD := 0.18
 ## Arm thickness (capsule radius) and the height of its centre above the floor.
@@ -125,14 +126,28 @@ func _physics_process(delta: float) -> void:
 		if _angle <= up:
 			_swinging_up = false
 			_hold = HOLD
-			_shape.set_deferred("disabled", false)
 	elif _hold > 0.0:
 		_hold -= delta
 	elif _angle < rest:
 		_angle = minf(rest, _angle + SWING_DOWN * delta)
 	else:
+		if _shape.disabled and _clear():
+			_shape.disabled = false
 		return
 	_apply_angle()
+
+
+## True when no marble overlaps the arm at rest (safe to make it solid again).
+func _clear() -> bool:
+	var a := _arm.global_transform * Vector3(0, LIFT, 0)
+	var b := _arm.global_transform * Vector3(0, LIFT, -side * length)
+	var reach := RADIUS + TrackConst.MARBLE_RADIUS + 0.02
+	for body in _zone.get_overlapping_bodies():
+		if body is RigidBody3D:
+			var p: Vector3 = (body as Node3D).global_position
+			if p.distance_to(Geometry3D.get_closest_point_to_segment(p, a, b)) < reach:
+				return false
+	return true
 
 
 func _apply_angle() -> void:
