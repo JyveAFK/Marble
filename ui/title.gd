@@ -67,6 +67,12 @@ func _make_ui() -> void:
 	_picker.offset_bottom = -20
 	_picker.offset_left = 40
 	_picker.offset_right = -40
+	# Same marbles as the race's setup page: half the field (1-4) if that was picked last,
+	# colours only for big test fields (Race.marble_count over 8).
+	var count := clampi(int(Marble.scene_value(RACE_SCENE, &"marble_count", 8)), 2, Marble.MAX_MARBLES)
+	var field := maxi(2, count / 2) if GameSettings.half_field else count
+	_picker.colour_only = field > Marble.NAMES.size()
+	_picker.available = clampi(field, 1, Marble.NAMES.size())
 	_picker.select(GameSettings.marble)
 	_picker.picked.connect(func(i: int) -> void: GameSettings.set_option("marble", i))
 	ui.add_child(_picker)

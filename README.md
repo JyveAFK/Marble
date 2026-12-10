@@ -169,18 +169,26 @@ replaces them with measured values.
   a constant-grade log spiral), drop through the centre hole into a catch
   chute below and leave in a seeded direction.
 
-## Start grid and field size
+## Start grid, field size and race speed
 
 - `random_start_lanes` on the `Race` node (on by default): untick it and marble 1 always
   starts in slot 1, marble 2 in slot 2 and so on (`--fixed_lanes`).
-- The setup page's **Marbles** option races the full field or half of it: 8 or 4
-  (always marbles 1-4; the others fade in the picker and bet list). `--half`.
+- The setup page's marble count option (next to Mode) races the full field or half of it:
+  8 or 4 (always marbles 1-4; the picker then shows just those four, centred, on the
+  setup page and the title screen). Saved. `--half`.
 - `marble_count` on the `Race` node (testing, 2-32, `--marbles=N`): above 8 the start
-  gate gets another row of 8 slots per 8 marbles, marbles 9+ get generated looks
-  (darker / lighter / shifted colours with a different pattern and finish mix), the
-  standings and results show the top 7 plus your marble, only the 8 marbles nearest the
-  camera get shadows, and impact sounds are capped at 24 a second. Places past 8 score 0.
-  The picker still offers marbles 1-8.
+  gate gets another row of 8 slots per 8 marbles and marbles 9+ get generated looks
+  (darker / lighter / shifted colours with a different pattern and finish mix). With
+  more than 8 you back a **colour**: the picker shows colours only, every marble of your
+  colour races for you and the best placed one sets your place and points (and settles
+  bets and season points). Places 9+ repeat the race-place rules of 2nd-8th (only the
+  leader gets 1st's slowdown). The standings and results show the top 7 plus your best
+  marble, only the 8 marbles nearest the camera get shadows, and impact sounds are
+  capped at 24 a second. Places past 8 score 0.
+- `race_speed` on the `Race` node (0.25-4, default 1, `--race_speed=N`): runs the race
+  that many times faster, from the gate opening to the end (menus and countdown at
+  normal speed). Physics steps stay the same size, so marbles take the same paths; the
+  clock and times are in race seconds.
 
 ## Marble names
 

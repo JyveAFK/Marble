@@ -56,14 +56,20 @@ static func look_of(i: int) -> Array:
 ## Reads Race.marble_names as saved on a race scene's root node, without building the
 ## scene, so the title screen's picker shows the same names as the race.
 static func names_in_scene(path: String) -> PackedStringArray:
+	return PackedStringArray(scene_value(path, &"marble_names", PackedStringArray()))
+
+
+## A property's value as saved on a scene's root node (default if it isn't saved there,
+## i.e. left at the script's default).
+static func scene_value(path: String, prop: StringName, fallback: Variant) -> Variant:
 	var scene := load(path) as PackedScene
 	if scene == null:
-		return PackedStringArray()
+		return fallback
 	var state := scene.get_state()
 	for j in state.get_node_property_count(0):
-		if state.get_node_property_name(0, j) == &"marble_names":
-			return PackedStringArray(state.get_node_property_value(0, j))
-	return PackedStringArray()
+		if state.get_node_property_name(0, j) == prop:
+			return state.get_node_property_value(0, j)
+	return fallback
 
 
 ## Index 0-7, also the start lane.
