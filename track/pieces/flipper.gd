@@ -59,6 +59,9 @@ var _angle := 0.0
 var _hold := 0.0
 var _swinging_up := false
 var _last := {}
+## Physics seconds since this flipper was built (game time, so the kick cooldown holds
+## at any speed, including fast headless test runs).
+var _time := 0.0
 
 
 static func create(frame: Transform3D, p_side: float, p_length: float, p_rest: float, mat: Material) -> Flipper:
@@ -139,6 +142,7 @@ func is_up() -> bool:
 
 
 func _physics_process(delta: float) -> void:
+	_time += delta
 	_update_passing(delta)
 	_cap_speeds()
 	var up := -deg_to_rad(UP_DEG)
@@ -234,10 +238,9 @@ func _apply_angle() -> void:
 
 ## along: where on the arm it hits, 0 at the hinge to 1 at the tip.
 func _kick(rb: RigidBody3D, along: float) -> void:
-	var now := Time.get_ticks_msec() / 1000.0
-	if now - float(_last.get(rb.get_instance_id(), -10.0)) < COOLDOWN:
+	if _time - float(_last.get(rb.get_instance_id(), -10.0)) < COOLDOWN:
 		return
-	_last[rb.get_instance_id()] = now
+	_last[rb.get_instance_id()] = _time
 	rb.linear_velocity = kick_direction() * kick_speed * lerpf(KICK_HINGE, KICK_TIP, along)
 	rb.angular_velocity = Vector3.ZERO
 	rb.add_collision_exception_with(_arm)
