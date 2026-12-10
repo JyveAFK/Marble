@@ -279,7 +279,7 @@ func start_race() -> void:
 	config.flipper_min = pinball_min_spacing
 	config.flipper_max = pinball_max_spacing
 	Flipper.kick_speed = flipper_kick
-	_add_flip_actions()
+	FlipInput.ensure_actions()
 	Flipper.debug_spikes = _cli.has("report")
 	follow_leader = true
 	layout = TrackGenerator.generate(config)
@@ -777,30 +777,6 @@ func flip(side: float) -> void:
 ## True when the on-screen flipper pads should show (pinball mode on a touch screen).
 func show_flipper_pads() -> bool:
 	return config.pinball and (flipper_pads_always or DisplayServer.is_touchscreen_available())
-
-
-## Input actions "flip_left" / "flip_right": A / D, the gamepad shoulder buttons (L1 / R1,
-## e.g. a Retroid Pocket's) and triggers (L2 / R2). Actions already set up in Project
-## Settings > Input Map are left as they are, so they can be rebound there.
-static func _add_flip_actions() -> void:
-	for spec: Array in [["flip_left", KEY_A, JOY_BUTTON_LEFT_SHOULDER, JOY_AXIS_TRIGGER_LEFT],
-			["flip_right", KEY_D, JOY_BUTTON_RIGHT_SHOULDER, JOY_AXIS_TRIGGER_RIGHT]]:
-		var action: StringName = spec[0]
-		if InputMap.has_action(action):
-			continue
-		InputMap.add_action(action, 0.5)
-		var key := InputEventKey.new()
-		key.keycode = spec[1]
-		InputMap.action_add_event(action, key)
-		var button := InputEventJoypadButton.new()
-		button.device = -1
-		button.button_index = spec[2]
-		InputMap.action_add_event(action, button)
-		var trigger := InputEventJoypadMotion.new()
-		trigger.device = -1
-		trigger.axis = spec[3]
-		trigger.axis_value = 1.0
-		InputMap.action_add_event(action, trigger)
 
 
 func _unhandled_input(event: InputEvent) -> void:

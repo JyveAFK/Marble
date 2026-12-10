@@ -319,17 +319,28 @@ static func _scan(path: TrackPath, pos: Vector3, from: int, to: int) -> Vector2:
 ## funnel's spiral for every marble every tick was the bulk of the script time when a
 ## big pack poured into the bowl.
 static func _scan_coarse(path: TrackPath, pos: Vector3, last: int) -> Vector2:
-	var best := Vector2(0, INF)
-	var i := 0
 	var n := path.size()
+	var coarse := PackedFloat32Array()
+	var best_c := INF
+	var i := 0
 	while i < n:
 		var d := path.points[i].distance_squared_to(pos)
-		if d < best.y:
-			best = Vector2(i, d)
+		coarse.append(d)
+		best_c = minf(best_c, d)
 		i += COARSE_STEP
-	var fine := _scan(path, pos, int(best.x) - COARSE_STEP, int(best.x) + COARSE_STEP)
-	var near := _scan(path, pos, last - WINDOW, last + WINDOW)
-	return near if near.y <= fine.y else fine
+	# The true nearest sample is at most COARSE_STEP / 2 samples from a coarse one, so that
+	# coarse one is at most COARSE_STEP samples' length further away than the nearest coarse
+	# sample. Refining round every coarse sample that close finds the exact nearest.
+	var reach := sqrt(best_c) + float(COARSE_STEP) * TrackConst.SAMPLE_STEP
+	reach *= reach
+	var best := _scan(path, pos, last - WINDOW, last + WINDOW)
+	for k in coarse.size():
+		if coarse[k] <= reach:
+			var c := k * COARSE_STEP
+			var res := _scan(path, pos, c - COARSE_STEP, c + COARSE_STEP)
+			if res.y < best.y:
+				best = res
+	return best
 
 
 func _locate(t: Tracker) -> void:
