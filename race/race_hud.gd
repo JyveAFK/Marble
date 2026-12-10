@@ -71,6 +71,7 @@ var _bet_label: Label
 var _mode_opt: OptionButton
 ## Setup "Marbles": full field or half (marbles 1-4 of 8).
 var _field_opt: OptionButton
+var _pick_title: Label
 ## Pinball mode: flipper icon that pulses as the watched marble nears a flipper bay.
 var _flip_icon: Control
 var _flip_time := 0.0
@@ -255,6 +256,7 @@ func _make_setup() -> void:
 	bet_row.add_child(_coins_label)
 
 	var pl := UiStyle.label("Pick your marble", 22)
+	_pick_title = pl
 	pl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	page.add_child(pl)
 	_picker = MarblePicker.new()
@@ -382,6 +384,7 @@ func _update_field() -> void:
 	var n := race.field_size(_field_opt.selected == 1)
 	# Big fields: you back a colour, not a numbered marble.
 	_picker.set_colour_only(n > Marble.NAMES.size())
+	_pick_title.text = "Pick your colour" if _picker.colour_only else "Pick your marble"
 	_picker.set_available(n)
 	_pick(_picker.selected)
 	if _picked >= _picker.available:
