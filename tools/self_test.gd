@@ -292,10 +292,10 @@ func _init() -> void:
 		var nbays := 0
 		for pc: PieceSpec in pl.pieces:
 			if pc.kind == "flipper_bay":
-				var gap := pc.start_progress - last_end
-				if gap < 60.0 - 0.01 or gap > 120.0 + 80.0:
+				var bay_gap := pc.start_progress - last_end
+				if bay_gap < 60.0 - 0.01 or bay_gap > 120.0 + 80.0:
 					bays_ok = false
-					print("    seed %d bay gap %.0f m" % [sd, gap])
+					print("    seed %d bay gap %.0f m" % [sd, bay_gap])
 				last_end = pc.start_progress + pc.length
 				nbays += 1
 		if not pl.ok or not errs.is_empty() or nbays < 2:
