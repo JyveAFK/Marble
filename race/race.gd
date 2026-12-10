@@ -21,6 +21,7 @@ extends Node3D
 ## --colours_count (fields over 8: every marble's place scores for its colour),
 ## --fixed_lanes (marble i in start slot i)
 ## --names=A,B,... custom marble names (as Race.marble_names; blank keeps the colour)
+## --pinball (Pinball mode), --pads (show the touch flipper pads on any screen),
 ## --race_speed=N (Race.race_speed)
 ## --timescale=N (run N times faster, for checking long races)
 ## --time=N time of day for this run (Daylight.NAMES: 0 clock, 1 morning, 2 midday,
@@ -84,6 +85,9 @@ const REPORT_TAIL := 120.0
 @export var flipper_kick := 5.0
 ## How many seconds before the watched marble reaches a flipper bay the flipper icon flashes.
 @export var flipper_warning := 3.0
+## On-screen flipper pads (bottom corners) show on touch screens only; tick this to show
+## them everywhere, e.g. to try them on a desktop (--pads).
+@export var flipper_pads_always := false
 ## Seconds the camera takes to glide from the old leader to the new one.
 @export var camera_switch_time := 0.8
 ## A new leader must hold the lead this long before the camera follows it, so a pack
@@ -190,6 +194,8 @@ func _ready() -> void:
 		pack_pacing = true
 	if _cli.has("pinball"):
 		config.pinball = true
+	if _cli.has("pads"):
+		flipper_pads_always = true
 	Marble.use_stats = use_marble_stats
 	if _cli.has("fixed_lanes"):
 		random_start_lanes = false
@@ -273,6 +279,7 @@ func start_race() -> void:
 	config.flipper_min = pinball_min_spacing
 	config.flipper_max = pinball_max_spacing
 	Flipper.kick_speed = flipper_kick
+	_add_flip_actions()
 	Flipper.debug_spikes = _cli.has("report")
 	follow_leader = true
 	layout = TrackGenerator.generate(config)
@@ -759,7 +766,53 @@ func _watch(i: int) -> void:
 	hud.on_watch(marbles[watched])
 
 
+## Fires the left (-1) or right (1) flippers in every bay the player's marble hasn't
+## passed yet. Keys, gamepad shoulders/triggers and the touch pads all come here.
+func flip(side: float) -> void:
+	if not config.pinball or state < State.COUNTDOWN or state == State.FINISHED:
+		return
+	Flipper.fire_side(get_tree(), side, _player_piece())
+
+
+## True when the on-screen flipper pads should show (pinball mode on a touch screen).
+func show_flipper_pads() -> bool:
+	return config.pinball and (flipper_pads_always or DisplayServer.is_touchscreen_available())
+
+
+## Input actions "flip_left" / "flip_right": A / D, the gamepad shoulder buttons (L1 / R1,
+## e.g. a Retroid Pocket's) and triggers (L2 / R2). Actions already set up in Project
+## Settings > Input Map are left as they are, so they can be rebound there.
+static func _add_flip_actions() -> void:
+	for spec: Array in [["flip_left", KEY_A, JOY_BUTTON_LEFT_SHOULDER, JOY_AXIS_TRIGGER_LEFT],
+			["flip_right", KEY_D, JOY_BUTTON_RIGHT_SHOULDER, JOY_AXIS_TRIGGER_RIGHT]]:
+		var action: StringName = spec[0]
+		if InputMap.has_action(action):
+			continue
+		InputMap.add_action(action, 0.5)
+		var key := InputEventKey.new()
+		key.keycode = spec[1]
+		InputMap.action_add_event(action, key)
+		var button := InputEventJoypadButton.new()
+		button.device = -1
+		button.button_index = spec[2]
+		InputMap.action_add_event(action, button)
+		var trigger := InputEventJoypadMotion.new()
+		trigger.device = -1
+		trigger.axis = spec[3]
+		trigger.axis_value = 1.0
+		InputMap.action_add_event(action, trigger)
+
+
 func _unhandled_input(event: InputEvent) -> void:
+	if config.pinball and state != State.SETUP and not event.is_echo():
+		# Pinball mode: flip_left / flip_right (A / D, shoulders, triggers) fire the flippers.
+		# Bays the player's marble has already passed stay still.
+		if event.is_action_pressed(&"flip_left"):
+			flip(-1.0)
+			return
+		if event.is_action_pressed(&"flip_right"):
+			flip(1.0)
+			return
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
 	var k: int = event.keycode
@@ -776,9 +829,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif k == KEY_TAB:
 		watch(watched + (-1 if event.shift_pressed else 1))
 	elif config.pinball and (k == KEY_A or k == KEY_D):
-		# Pinball mode: A and D fire the left and right flippers in every bay.
-		# Bays the player's marble has already passed stay still.
-		Flipper.fire_side(get_tree(), -1.0 if k == KEY_A else 1.0, _player_piece())
+		pass
 	elif k == KEY_LEFT or k == KEY_A:
 		watch(watched - 1)
 	elif k == KEY_RIGHT or k == KEY_D:

@@ -215,6 +215,23 @@ func _init() -> void:
 	check(light, "funnel collision meshes stay under 1500 triangles")
 	check(coarse_ok, "coarse funnel search finds the nearest path sample")
 
+	# Flipper input actions: keys, gamepad shoulders and triggers on each side.
+	Race._add_flip_actions()
+	var pads_ok := true
+	for pair: Array in [[&"flip_left", KEY_A, JOY_BUTTON_LEFT_SHOULDER], [&"flip_right", KEY_D, JOY_BUTTON_RIGHT_SHOULDER]]:
+		var has_key := false
+		var has_shoulder := false
+		var has_trigger := false
+		for ev in InputMap.action_get_events(pair[0]):
+			if ev is InputEventKey and (ev as InputEventKey).keycode == pair[1]:
+				has_key = true
+			elif ev is InputEventJoypadButton and (ev as InputEventJoypadButton).button_index == pair[2]:
+				has_shoulder = true
+			elif ev is InputEventJoypadMotion:
+				has_trigger = true
+		pads_ok = pads_ok and has_key and has_shoulder and has_trigger
+	check(pads_ok, "flip_left / flip_right fire from A / D, shoulder buttons and triggers")
+
 	# Pinball kicks never send a marble back up the board.
 	var kicks_ok := true
 	for style in ["bumpers", "kickers"]:

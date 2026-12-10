@@ -103,6 +103,7 @@ jobs:
           eval timeout 240 $R res://race/race.tscn -- --seed=3 --length=1 --autostart --time=3 --shot=$PWD/shots/race_golden.png --shot_at=8 2>&1 | tee -a render.log || true
           eval timeout 240 $R res://race/race.tscn -- --seed=4 --length=1 --autostart --time=4 --shot=$PWD/shots/race_night.png --shot_at=8 2>&1 | tee -a render.log || true
           eval timeout 240 $R res://race/race.tscn -- --seed=1 --length=1 --autostart --time=2 --marbles=32 --shot=$PWD/shots/race_32.png --shot_at=8 2>&1 | tee -a render.log || true
+          eval timeout 240 $R res://race/race.tscn -- --seed=5 --length=1 --autostart --time=2 --pinball --pads --shot=$PWD/shots/race_pads.png --shot_at=6 2>&1 | tee -a render.log || true
           eval timeout 240 $R res://ui/track_debug.tscn -- --seed=5 --length=3 --pinball=1 --view=piece:flipper_bay --screenshot=$PWD/shots/flipper_bay.png 2>&1 | tee -a render.log || true
           for s in 1 2 3 4 5 6 7 8; do eval timeout 240 $R res://ui/track_debug.tscn -- --seed=$s --length=10 --view=piece:funnel --panel=0 --screenshot=$PWD/shots/funnel.png 2>&1 | tee funnel.log | tee -a render.log || true; grep -q "Viewing piece funnel" funnel.log && break; done
           eval timeout 420 $R res://race/race.tscn -- --seed=2 --length=1 --autostart --betting --seasons --timescale=6 --shot_results --shot=$PWD/shots/end_card.png 2>&1 | tee -a render.log || true
