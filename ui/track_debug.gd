@@ -229,6 +229,7 @@ func _apply_cli_view() -> void:
 					size = maxf(size, b.size.length())
 				cam.mode = DebugCamera.Mode.FLY
 				cam.look_at_from_position(c + Vector3(0.4, 0.9, 0.6).normalized() * size * 0.55, c, Vector3.UP)
+				print("Viewing piece ", kind)
 				break
 	else:
 		cam.set_mode(DebugCamera.Mode.OVERVIEW)

@@ -59,8 +59,8 @@ const REPORT_TAIL := 120.0
 ## Metres along the track between flipper bays (each gap picked by the seed in this range).
 @export var pinball_min_spacing := 60.0
 @export var pinball_max_spacing := 120.0
-## Speed (m/s) a flip gives a marble back up the board (x0.75 near the hinge, x1.2 at the tip).
-@export var flipper_kick := 6.0
+## Speed (m/s) a flip gives a marble back up the board (x0.8 near the hinge, x1.1 at the tip).
+@export var flipper_kick := 5.0
 ## How many seconds before the watched marble reaches a flipper bay the flipper icon flashes.
 @export var flipper_warning := 3.0
 ## Seconds the camera takes to glide from the old leader to the new one.

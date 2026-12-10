@@ -28,15 +28,18 @@ const KICK_ACROSS := 0.35
 ## A marble isn't kicked again by the same flipper within this many seconds.
 const COOLDOWN := 0.25
 ## Kick strength at the hinge and at the tip, as a share of kick_speed.
-const KICK_HINGE := 0.75
-const KICK_TIP := 1.2
+const KICK_HINGE := 0.8
+const KICK_TIP := 1.1
 ## Seconds a kicked marble ignores the arm (longer while it still overlaps it).
 const PASS_TIME := 0.15
 ## Speed cap (x kick_speed) for marbles near the arm, a safety net against fling-offs.
-const MAX_SPEED := 2.0
+const MAX_SPEED := 1.4
+## Upward speed cap (m/s, off the board) for marbles near the arm, so a hit never lifts
+## a marble over the side walls.
+const MAX_LIFT_SPEED := 1.0
 
 ## Speed (m/s) a flip gives a marble back up the board (Race.flipper_kick sets it).
-static var kick_speed := 6.0
+static var kick_speed := 5.0
 
 ## -1 = left side of the track (A), +1 = right (D).
 var side := -1.0
@@ -138,8 +141,9 @@ func _physics_process(delta: float) -> void:
 	_cap_speeds()
 	var up := -deg_to_rad(UP_DEG)
 	if _swinging_up:
-		_angle = maxf(up, _angle - SWING_UP * delta)
+		# Hit what lies between here and this tick's new angle, before the arm moves.
 		_hit_sweep()
+		_angle = maxf(up, _angle - SWING_UP * delta)
 		if _angle <= up:
 			_swinging_up = false
 			_hold = HOLD
@@ -193,13 +197,20 @@ func _update_passing(delta: float) -> void:
 			_passing.erase(id)
 
 
-## Safety net: nothing near the arm goes faster than MAX_SPEED x kick_speed.
+## Safety net: nothing near the arm goes faster than MAX_SPEED x kick_speed, or rises off
+## the board faster than MAX_LIFT_SPEED.
 func _cap_speeds() -> void:
 	var cap := kick_speed * MAX_SPEED
+	var up := global_transform.basis.y.normalized()
 	for body in _zone.get_overlapping_bodies():
 		var rb := body as RigidBody3D
-		if rb != null and rb.linear_velocity.length() > cap:
-			rb.linear_velocity = rb.linear_velocity.limit_length(cap)
+		if rb == null:
+			continue
+		var v := rb.linear_velocity
+		var rise := v.dot(up)
+		if rise > MAX_LIFT_SPEED:
+			v -= up * (rise - MAX_LIFT_SPEED)
+		rb.linear_velocity = v.limit_length(cap)
 
 
 ## True when a marble doesn't overlap the arm.
