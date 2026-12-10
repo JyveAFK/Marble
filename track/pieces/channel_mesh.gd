@@ -165,6 +165,11 @@ static func _cap(path: TrackPath, i: int, prof: PackedVector2Array, n: Vector3,
 ## Funnel bowl: gently inclined outer ring, cone down to the hole, rim wall. Older specs
 ## (no "mouth_y") have the bowl level with the chute and a gap in the wall for it; newer
 ## ones sit below the chute's end, so the wall runs all the way round, just under it.
+## Off: funnel collision uses every drawn ring, top and underside (--heavy_funnel, for
+## comparing).
+static var light_funnel_collision := true
+
+
 static func funnel(part: Dictionary) -> Dictionary:
 	var c: Vector3 = part.center
 	var rim: float = part.rim_radius
@@ -204,8 +209,9 @@ static func funnel(part: Dictionary) -> Dictionary:
 			_quad(st, q[0], q[1], q[2], q[3], n0, n1, n0, n1)
 			var down := Vector3.DOWN * ft
 			_quad(st, q[0] + down, q[2] + down, q[1] + down, q[3] + down, -n0, -n0, -n1, -n1)
-			faces.append_array([q[0], q[2], q[1], q[1], q[2], q[3]])
-			faces.append_array([q[0] + down, q[1] + down, q[2] + down, q[1] + down, q[3] + down, q[2] + down])
+			if not light_funnel_collision:
+				faces.append_array([q[0], q[2], q[1], q[1], q[2], q[3]])
+				faces.append_array([q[0] + down, q[1] + down, q[2] + down, q[1] + down, q[3] + down, q[2] + down])
 			if i == 0:
 				# The hole's edge: a band joining the bowl's top to its underside, facing
 				# into the hole, so there's no gap between the two surfaces.
@@ -213,6 +219,19 @@ static func funnel(part: Dictionary) -> Dictionary:
 				var e1 := q[1] as Vector3
 				_quad(st, e0, e0 + down, e1, e1 + down, -d0, -d0, -d1, -d1)
 				faces.append_array([e0, e1, e0 + down, e1, e1 + down, e0 + down])
+		# Collision: the cone and the ring are straight in r, so a few wide bands give the
+		# same surface as the drawn rings with far fewer triangles (a pack of marbles in
+		# the bowl touches fewer of them). Top surface only: it collides from both sides.
+		var cr := PackedFloat32Array([rh, lerpf(rh, rp, 0.5), rp, rim]) if light_funnel_collision \
+				else PackedFloat32Array()
+		for i in maxi(0, cr.size() - 1):
+			var ya: float = floor_y.call(cr[i])
+			var yb: float = floor_y.call(cr[i + 1])
+			var a0p := Vector3(c.x, ya, c.z) + d0 * cr[i]
+			var a1p := Vector3(c.x, ya, c.z) + d1 * cr[i]
+			var b0p := Vector3(c.x, yb, c.z) + d0 * cr[i + 1]
+			var b1p := Vector3(c.x, yb, c.z) + d1 * cr[i + 1]
+			faces.append_array([a0p, b0p, a1p, a1p, b0p, b1p])
 	var lo := y0 - ft
 	var top: float = floor_y.call(rim) + TrackConst.WALL_HEIGHT
 	var a_start: float = part.gap_to

@@ -17,7 +17,8 @@ extends Node3D
 ## exit code 1 if a marble didn't finish or there were more than --max_resets=4 resets)
 ## --shot=path.png --shot_at=seconds (screenshot during the race, then quit; with
 ## --shot_results the shot is of the end card instead; without --autostart, of the setup)
-## --marbles=N race N marbles (Race.marble_count), --half (half of them),
+## --marbles=N race N marbles (Race.marble_count), --half (4 marbles),
+## --colours_count (fields over 8: every marble's place scores for its colour),
 ## --fixed_lanes (marble i in start slot i)
 ## --names=A,B,... custom marble names (as Race.marble_names; blank keeps the colour)
 ## --race_speed=N (Race.race_speed)
@@ -35,6 +36,8 @@ enum State { SETUP, BUILDING, COUNTDOWN, RACING, FINISHED }
 @export var countdown_time := 3.0
 ## Placeholder points for places 1-8 inside the finish window.
 const POINTS := [10, 8, 6, 5, 4, 3, 2, 1]
+## Field sizes on the setup page's "Marbles" option.
+const FIELD_SIZES := [4, 8, 16, 32]
 ## With --report, how long to keep going after the window for stragglers.
 const REPORT_TAIL := 120.0
 ## After the results show, the next race (seed + 1) starts after this many seconds.
@@ -59,10 +62,14 @@ const REPORT_TAIL := 120.0
 @export var marble_names := PackedStringArray(["", "", "", "", "", "", "", ""])
 ## Random start slots every race. Off: marble 1 in slot 1, marble 2 in slot 2 and so on.
 @export var random_start_lanes := true
-## Marbles in a full race (testing big fields; 8 is the normal game). Above 8 the start
-## gate gets extra rows and marbles 9+ get generated looks. The setup page's "Marbles"
-## option can halve it (8 -> 4: always marbles 1-4).
+## Marbles in a race until the player picks on the setup page ("Marbles": 4, 8, 16 or
+## 32; their pick is saved). Above 8 the start gate gets extra rows, marbles 9+ get
+## generated looks and the player backs a colour. 4 = always marbles 1-4.
 @export_range(2, 32) var marble_count := 8
+## Default scoring for fields over 8 until the player picks on the setup page: off =
+## "Selected colour wins" (your colour's best finisher scores), on = "Colours count"
+## (place p of N scores N - p + 1 for its colour; colours ranked by total).
+@export var colours_count := false
 ## Whole-race speed: 2.0 runs the race twice as fast (the physics steps stay the same
 ## size, so marbles take exactly the same paths, just sooner). From the gate opening to
 ## the end of the race; menus and the countdown run at normal speed. Clock and times are
@@ -139,6 +146,9 @@ var follow_leader := true
 var _base_time_scale := 1.0
 var _phys_ms := 0.0
 var _phys_ticks := 0
+## --report: peak physics frame (ms) per track piece, keyed by the piece holding the most
+## marbles that tick: {piece index: [peak ms, total ms, ticks]}.
+var _phys_by_piece := {}
 var _lead_candidate := -1
 var _lead_time := 0.0
 var _autoflip := 0.0
@@ -182,11 +192,18 @@ func _ready() -> void:
 	Marble.use_stats = use_marble_stats
 	if _cli.has("fixed_lanes"):
 		random_start_lanes = false
+	config.marble_count = GameSettings.marble_count if GameSettings.marble_count > 0 else marble_count
+	config.colours_count = GameSettings.colours_count if GameSettings.marble_count > 0 else colours_count
 	if _cli.has("marbles"):
-		marble_count = clampi(int(_cli.marbles), 2, Marble.MAX_MARBLES)
-	config.half_field = GameSettings.half_field
+		config.marble_count = int(_cli.marbles)
 	if _cli.has("half"):
-		config.half_field = true
+		config.marble_count = 4
+	if _cli.has("colours_count"):
+		config.colours_count = true
+	if _cli.has("heavy_funnel"):
+		# The funnel as it was before the 32-marble stutter fix, for comparing in CI.
+		TrackFlow.coarse_funnel_scan = false
+		ChannelMesh.light_funnel_collision = false
 	if _cli.has("names"):
 		marble_names = PackedStringArray(String(_cli.names).split(","))
 	Marble.custom_names = marble_names
@@ -231,7 +248,7 @@ func start_race() -> void:
 	var my_id := _build_id
 	state = State.BUILDING
 	_clear_marbles()
-	config.marble_count = field_size(config.half_field)
+	config.marble_count = clampi(config.marble_count, 2, Marble.MAX_MARBLES)
 	config.player_marble = clampi(config.player_marble, 0, config.marble_count - 1)
 	bet_marble = clampi(bet_marble, 0, config.marble_count - 1)
 	cam.flow = null
@@ -242,6 +259,7 @@ func start_race() -> void:
 	race_time = 0.0
 	_phys_ms = 0.0
 	_phys_ticks = 0
+	_phys_by_piece.clear()
 	end_time = -1.0
 	next_countdown = -1.0
 	bet_result = {}
@@ -316,16 +334,12 @@ func _spawn_marbles() -> void:
 		marbles.append(m)
 
 
-## Marbles in this race: marble_count, or half of it with the setup page's "Marbles" option.
-func field_size(half: bool) -> int:
-	var n := clampi(marble_count, 2, Marble.MAX_MARBLES)
-	return maxi(2, n / 2) if half else n
-
-
 func _physics_process(delta: float) -> void:
 	if report_mode and state == State.RACING:
-		_phys_ms += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
+		var ms := Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
+		_phys_ms += ms
 		_phys_ticks += 1
+		_note_piece_physics(ms)
 	match state:
 		State.COUNTDOWN:
 			flow.update(delta, false)
@@ -429,7 +443,13 @@ func _on_finish_line(body: Node3D) -> void:
 		first_finish = race_time
 	var in_window := race_time <= first_finish + finish_window
 	var place := finish_order.size()
-	points[m.index] = int(POINTS[place]) if in_window and place < POINTS.size() else 0
+	if colours_scoring():
+		# Every place scores: place p of N gets N - p + 1. A marble that finishes after the
+		# race ended keeps the points its place at the end gave it.
+		if not points.has(m.index):
+			points[m.index] = marbles.size() - place
+	else:
+		points[m.index] = int(POINTS[place]) if in_window and place < POINTS.size() else 0
 	finish_order.append(m.index)
 	# Your marble's (or your colour's first) finish gets the chime and the toast.
 	var first_mine := is_mine(m.index) and _team_finished() == 1
@@ -444,7 +464,16 @@ func _end_race() -> void:
 	state = State.FINISHED
 	end_time = race_time
 	races_run += 1
-	session_points += int(points.get(my_marble(), 0))
+	if colours_scoring():
+		# Marbles still rolling score for the place they hold now.
+		var place := 0
+		for t in flow.standings(finish_order):
+			place += 1
+			if not points.has(t.marble.index):
+				points[t.marble.index] = marbles.size() - place + 1
+		session_points += int(colour_points().get(config.player_marble, 0))
+	else:
+		session_points += int(points.get(my_marble(), 0))
 	_settle_bet()
 	if seasons_enabled and not report_mode:
 		season_result = Betting.add_race(colour_points(), config.player_marble, season_length)
@@ -478,12 +507,16 @@ func refund_bet() -> void:
 func _settle_bet() -> void:
 	if bet.is_empty():
 		return
-	# A bet is on a marble, or with colour teams on its colour's best finisher.
+	# A bet is on a marble, or with colour teams on its colour's best finisher (with
+	# "Colours count", on its colour's rank by total).
 	var place := 0
-	for row: Dictionary in results():
-		if row.index == int(bet.marble) or (colour_teams() and int(row.index) % Marble.NAMES.size() == int(bet.marble)):
-			place = row.place
-			break
+	if colours_scoring():
+		place = colour_rank(int(bet.marble))
+	else:
+		for row: Dictionary in results():
+			if row.index == int(bet.marble) or (colour_teams() and int(row.index) % Marble.NAMES.size() == int(bet.marble)):
+				place = row.place
+				break
 	bet_result = Betting.settle(bet, place)
 	bet_result.bet = bet
 	bet_result.place = place
@@ -495,6 +528,11 @@ func _settle_bet() -> void:
 ## scores.
 func colour_teams() -> bool:
 	return marbles.size() > Marble.NAMES.size() or config.marble_count > Marble.NAMES.size()
+
+
+## "Colours count" scoring: a field over 8 with the setup page's scoring on "Colours count".
+func colours_scoring() -> bool:
+	return colour_teams() and config.colours_count
 
 
 ## True for the player's marble, or any marble of the player's colour with colour teams.
@@ -523,16 +561,49 @@ func _team_finished() -> int:
 	return n
 
 
-## Points by colour (0-7) for seasons: each colour's best finisher with colour teams,
-## else each marble's own points.
+## Points by colour (0-7) for seasons: each colour's best finisher with colour teams
+## (summed over all its marbles with "Colours count"), else each marble's own points.
 func colour_points() -> Dictionary:
 	if not colour_teams():
 		return points
 	var out := {}
 	for i: int in points:
 		var c := i % Marble.NAMES.size()
-		out[c] = maxi(int(out.get(c, 0)), int(points[i]))
+		if config.colours_count:
+			out[c] = int(out.get(c, 0)) + int(points[i])
+		else:
+			out[c] = maxi(int(out.get(c, 0)), int(points[i]))
 	return out
+
+
+## Colours ranked by points (colour_points), best first: [{"colour", "points"}]. Ties go
+## to the colour whose best marble placed higher.
+func colour_table() -> Array:
+	var totals := colour_points()
+	var best := {}
+	var place := 0
+	if flow != null:
+		for t in flow.standings(finish_order):
+			place += 1
+			var c := t.marble.index % Marble.NAMES.size()
+			if not best.has(c):
+				best[c] = place
+	var rows := []
+	for c in Marble.NAMES.size():
+		if best.has(c) or totals.has(c):
+			rows.append({"colour": c, "points": int(totals.get(c, 0)), "best": int(best.get(c, 999))})
+	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return a.points > b.points or (a.points == b.points and a.best < b.best))
+	return rows
+
+
+## A colour's place (1 = most points) in colour_table, or 0 if it isn't racing.
+func colour_rank(c: int) -> int:
+	var table := colour_table()
+	for k in table.size():
+		if int(table[k].colour) == c:
+			return k + 1
+	return 0
 
 
 ## One row per marble, in race order.
@@ -561,7 +632,8 @@ func _finish_report() -> void:
 	var report := {"seed": config.track_seed, "minutes": config.length_minutes, "target": layout.target_time,
 		"estimate": layout.est_time(), "first": first_finish, "results": results(),
 		"speeds": flow.measured_speeds(), "switches": _switch_report(),
-		"marbles": marbles.size(), "physics_ms": _phys_ms / maxf(float(_phys_ticks), 1.0)}
+		"marbles": marbles.size(), "physics_ms": _phys_ms / maxf(float(_phys_ticks), 1.0),
+		"physics_pieces": _piece_physics_rows(), "colours": colour_table() if colours_scoring() else []}
 	print_report(report)
 	race_done.emit(report)
 	if _cli.has("report"):
@@ -575,6 +647,38 @@ func _finish_report() -> void:
 		var ok := dnf == 0 and resets <= max_resets
 		print("RESULT: %s (%d did not finish, %d resets, max %d)" % ["PASS" if ok else "FAIL", dnf, resets, max_resets])
 		get_tree().quit(0 if ok else 1)
+
+
+## Adds this tick's physics time to the piece holding the most marbles (the pack).
+func _note_piece_physics(ms: float) -> void:
+	if flow == null:
+		return
+	var counts := {}
+	var pack := -1
+	for t in flow.trackers:
+		if t.finished:
+			continue
+		counts[t.piece] = int(counts.get(t.piece, 0)) + 1
+		if pack < 0 or int(counts[t.piece]) > int(counts[pack]):
+			pack = t.piece
+	if pack < 0:
+		return
+	var e: Array = _phys_by_piece.get(pack, [0.0, 0.0, 0])
+	e[0] = maxf(float(e[0]), ms)
+	e[1] = float(e[1]) + ms
+	e[2] = int(e[2]) + 1
+	_phys_by_piece[pack] = e
+
+
+## The 6 pieces with the highest peak physics frame: [{"piece", "kind", "peak", "avg"}].
+func _piece_physics_rows() -> Array:
+	var rows := []
+	for k: int in _phys_by_piece:
+		var e: Array = _phys_by_piece[k]
+		rows.append({"piece": k, "kind": builder.pieces[k].kind, "peak": float(e[0]),
+			"avg": float(e[1]) / maxf(float(e[2]), 1.0)})
+	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.peak > b.peak)
+	return rows.slice(0, 6)
 
 
 func _switch_report() -> Array:
@@ -594,6 +698,10 @@ static func print_report(r: Dictionary) -> void:
 		print("  %d. %-7s %s  %2d pts  %d resets  top %.1f m/s  passed %d  passed by %d  %d spins" % [row.place, row.name,
 			("%6.1fs" % t) if t >= 0.0 else "   DNF ", row.points, row.resets, row.max_speed, row.overtakes,
 			row.overtaken, row.spins])
+	for row: Dictionary in r.get("colours", []):
+		print("  colour %-7s %3d pts" % [Marble.NAMES[int(row.colour)], int(row.points)])
+	for row: Dictionary in r.get("physics_pieces", []):
+		print("  physics peak %6.2f ms  avg %5.2f ms  piece %3d %s" % [row.peak, row.avg, row.piece, row.kind])
 	for k in r.speeds:
 		var v: Array = r.speeds[k]
 		print("  speed %-18s %.2f m/s (nominal %.2f)" % [k, v[0] / maxf(v[1], 0.001), TrackFlow.nominal_speed(k)])

@@ -33,9 +33,13 @@ var time_of_day := 0
 ## Pack pacing in races (Race.pack_pacing): keeps the marbles bunched and on the target
 ## time. Off by default: marbles roll free.
 var pack_pacing := false
-## Setup page "Marbles": race half the field (marbles 1-4 of 8). Saved so the title
-## screen's picker shows the same marbles.
-var half_field := false
+## Setup page "Marbles": 4, 8, 16 or 32 (0 = not picked yet: Race.marble_count). Saved
+## so the title screen's picker shows the same marbles.
+var marble_count := 0
+## Setup page scoring for fields over 8: false = "Selected colour wins" (your colour's
+## best finisher scores), true = "Colours count" (every marble's place scores for its
+## colour; colours ranked by their totals).
+var colours_count := false
 ## Track seed for this run of the game: the launch time as HHMMSS, then whatever seed
 ## the last race used. Not saved, so every launch starts on a new track.
 var session_seed := 1
@@ -57,7 +61,10 @@ func _ready() -> void:
 		marble = clampi(int(cfg.get_value("race", "marble", marble)), 0, 7)
 		time_of_day = clampi(int(cfg.get_value("graphics", "time_of_day", time_of_day)), 0, Daylight.NAMES.size() - 1)
 		pack_pacing = bool(cfg.get_value("race", "pack_pacing", pack_pacing))
-		half_field = bool(cfg.get_value("race", "half_field", half_field))
+		# Older saves had a "half field" tickbox (4 of 8 marbles).
+		var old_half := bool(cfg.get_value("race", "half_field", false))
+		marble_count = clampi(int(cfg.get_value("race", "marble_count", 4 if old_half else 0)), 0, 32)
+		colours_count = bool(cfg.get_value("race", "colours_count", colours_count))
 	_apply_window()
 
 
@@ -83,8 +90,10 @@ func set_option(key: String, value: Variant) -> void:
 			time_of_day = clampi(int(value), 0, Daylight.NAMES.size() - 1)
 		"pack_pacing":
 			pack_pacing = bool(value)
-		"half_field":
-			half_field = bool(value)
+		"marble_count":
+			marble_count = clampi(int(value), 0, 32)
+		"colours_count":
+			colours_count = bool(value)
 		_:
 			push_warning("Unknown setting: " + key)
 			return
@@ -104,7 +113,8 @@ func save() -> void:
 	cfg.set_value("race", "marble", marble)
 	cfg.set_value("graphics", "time_of_day", time_of_day)
 	cfg.set_value("race", "pack_pacing", pack_pacing)
-	cfg.set_value("race", "half_field", half_field)
+	cfg.set_value("race", "marble_count", marble_count)
+	cfg.set_value("race", "colours_count", colours_count)
 	cfg.save(SAVE_PATH)
 
 

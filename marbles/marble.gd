@@ -186,7 +186,8 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		var shape_idx := state.get_contact_collider_shape(i)
 		if not (other is Marble):
 			touching_track = true
-		var key := "%d:%d" % [state.get_contact_collider_id(i), shape_idx]
+		# Integer key: cheaper than a string per contact per tick in a big pack.
+		var key := state.get_contact_collider_id(i) * 64 + shape_idx
 		contacts[key] = true
 		if _quiet_ticks > 0 or _prev_contacts.has(key):
 			continue
