@@ -641,6 +641,12 @@ func _refresh_standings() -> void:
 	var first_time: float = race.finish_times.get(race.finish_order[0], 0.0) if not race.finish_order.is_empty() else 0.0
 	var place := 0
 	var compact := order.size() > COMPACT_ROWS + 1
+	# Your place, so the list can show the top 8 when you're in it.
+	var my_place := 0
+	for k in order.size():
+		if (order[k].marble as Marble).index == race.config.player_marble:
+			my_place = k + 1
+	var top := COMPACT_ROWS + 1 if my_place <= COMPACT_ROWS + 1 else COMPACT_ROWS
 	for t in order:
 		place += 1
 		var m: Marble = t.marble
@@ -650,7 +656,7 @@ func _refresh_standings() -> void:
 		var mine: bool = m.index == race.config.player_marble
 		# Compact list: top COMPACT_ROWS, then your marble in the last row.
 		var slot := place - 1
-		if compact and place > COMPACT_ROWS:
+		if compact and place > top:
 			(r.root as Control).visible = mine
 			if not mine:
 				continue
