@@ -224,13 +224,18 @@ func _make_setup() -> void:
 	_mode_opt.custom_minimum_size = Vector2(0, 44)
 	_mode_opt.add_theme_font_size_override("font_size", 20)
 	_mode_opt.item_selected.connect(func(_i: int) -> void: _update_bet_row())
-	grid.add_child(_mode_opt)
-	grid.add_child(UiStyle.label("Marbles", 20, UiStyle.INK_DIM))
+	# Mode and the Marbles option share a row, so the setup page still fits 720p.
+	var mode_row := HBoxContainer.new()
+	mode_row.add_theme_constant_override("separation", 8)
+	_mode_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mode_row.add_child(_mode_opt)
 	_field_opt = _small_option(["8", "4"])
 	_field_opt.custom_minimum_size = Vector2(0, 44)
 	_field_opt.add_theme_font_size_override("font_size", 20)
+	_field_opt.tooltip_text = "Marbles in the race"
 	_field_opt.item_selected.connect(func(_i: int) -> void: _update_field())
-	grid.add_child(_field_opt)
+	mode_row.add_child(_field_opt)
+	grid.add_child(mode_row)
 	# M5 betting (only when the Race node's betting_enabled is on).
 	var bet_l := UiStyle.label("Bet", 20, UiStyle.INK_DIM)
 	grid.add_child(bet_l)
@@ -355,7 +360,7 @@ func show_setup() -> void:
 	var full := race.field_size(false)
 	var half := race.field_size(true)
 	_field_opt.set_item_text(0, "%d marbles" % full)
-	_field_opt.set_item_text(1, "%d marbles (1-%d)" % [half, half])
+	_field_opt.set_item_text(1, "%d marbles" % half)
 	_field_opt.select(1 if c.half_field else 0)
 	_update_field()
 	_update_bet_row()
