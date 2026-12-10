@@ -99,90 +99,39 @@ func _build() -> void:
 	mi.name = "Mesh"
 	mi.mesh = mesh
 	mi.material_override = make_material(color, style, finish, number)
-	# Marbles cast no real shadow (cheaper, and no shadow-map shimmer on web/mobile): a soft
-	# blob on the floor below stands in for it. They still receive light and specular.
+	# Marbles cast no real shadow (cheaper, and no shadow-map shimmer on web/mobile): the
+	# track's shader darkens the floor under each one instead (see _update_shadow). They
+	# still receive light and specular.
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
-	_blob = MeshInstance3D.new()
-	_blob.name = "BlobShadow"
-	_blob.mesh = _blob_mesh()
-	_blob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_blob.top_level = true
-	_blob.visible = false
-	add_child(_blob)
 
 
-## Blob shadow: how far below the marble's centre the floor is looked for (m), and how
-## dark it is when the marble sits on the floor (fades out with height).
-const BLOB_REACH := 1.5
-const BLOB_ALPHA := 0.55
-
-var _blob: MeshInstance3D
-static var _blob_shared: PlaneMesh
-
-
-static func _blob_mesh() -> PlaneMesh:
-	if _blob_shared != null:
-		return _blob_shared
-	var g := Gradient.new()
-	g.set_color(0, Color(0, 0, 0, 1))
-	g.set_color(1, Color(0, 0, 0, 0))
-	g.add_point(0.45, Color(0, 0, 0, 0.75))
-	var tex := GradientTexture2D.new()
-	tex.gradient = g
-	tex.fill = GradientTexture2D.FILL_RADIAL
-	tex.fill_from = Vector2(0.5, 0.5)
-	tex.fill_to = Vector2(1.0, 0.5)
-	tex.width = 64
-	tex.height = 64
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_texture = tex
-	mat.albedo_color = Color(1, 1, 1, BLOB_ALPHA)
-	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var r := TrackConst.MARBLE_RADIUS
-	_blob_shared = PlaneMesh.new()
-	_blob_shared.size = Vector2(r * 2.6, r * 2.6)
-	_blob_shared.material = mat
-	return _blob_shared
+## Soft shadow under each marble, drawn by the track's shader (track/track.gdshader):
+## the marble's position goes to the global shader uniform marble_shadow_<index> (xyz =
+## centre, w = darkness), and every track surface below it within SHADOW_REACH is darkened.
+## Being part of the track's own surface, it follows curves, bumps and edges exactly, and
+## works on every renderer (Decal nodes don't work in Compatibility). Must match the
+## shader's REACH.
+const SHADOW_REACH := 1.5
+const SHADOW_ALPHA := 0.55
+const SHADOW_SLOTS := 8
 
 
-func _physics_process(_delta: float) -> void:
-	_place_blob()
+func _process(_delta: float) -> void:
+	_update_shadow()
 
 
-## Puts the blob on the first non-marble surface below the marble.
-func _place_blob() -> void:
-	if _blob == null or not is_inside_tree():
+func _update_shadow() -> void:
+	if index < 0 or index >= SHADOW_SLOTS:
 		return
-	var space := get_world_3d().direct_space_state
-	var from := global_position
-	var q := PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * BLOB_REACH)
-	var skip: Array[RID] = [get_rid()]
-	q.exclude = skip
-	var hit := {}
-	for _try in 3:
-		hit = space.intersect_ray(q)
-		if hit.is_empty() or not (hit.collider is Marble):
-			break
-		skip.append((hit.collider as Marble).get_rid())
-		q.exclude = skip
-	if hit.is_empty() or hit.collider is Marble:
-		_blob.visible = false
-		return
-	var n: Vector3 = hit.normal
-	var p: Vector3 = hit.position
-	var r := TrackConst.MARBLE_RADIUS
-	var h := clampf((from.distance_to(p) - r) / (BLOB_REACH - r), 0.0, 1.0)
-	var was_visible := _blob.visible
-	_blob.visible = true
-	var b := Basis(Quaternion(Vector3.UP, n)).scaled(Vector3.ONE * lerpf(1.0, 1.6, h))
-	_blob.global_transform = Transform3D(b, p + n * 0.01)
-	_blob.transparency = h
-	if not was_visible:
-		_blob.reset_physics_interpolation()
+	var p := get_global_transform_interpolated().origin if is_inside_tree() else Vector3.ZERO
+	var w := SHADOW_ALPHA if is_inside_tree() and visible else 0.0
+	RenderingServer.global_shader_parameter_set("marble_shadow_%d" % index, Vector4(p.x, p.y, p.z, w))
+
+
+func _exit_tree() -> void:
+	if index >= 0 and index < SHADOW_SLOTS:
+		RenderingServer.global_shader_parameter_set("marble_shadow_%d" % index, Vector4(0, 0, 0, 0))
 
 
 func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
@@ -324,5 +273,3 @@ func teleport(pos: Vector3, velocity: Vector3) -> void:
 	_prev_v = velocity
 	_quiet_ticks = 3
 	reset_physics_interpolation()
-	if _blob != null:
-		_blob.visible = false

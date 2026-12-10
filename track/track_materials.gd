@@ -41,18 +41,29 @@ const COLORS := {
 	"sensor": Color(1.0, 1.0, 1.0, 0.0),
 }
 
+## Plain plastic finish (TrackStyle's default matches these).
+const ROUGHNESS := 0.35
+const METALLIC := 0.0
+const SPECULAR := 0.4
+
 static var _cache := {}
+static var _shader: Shader
 
 
-static func get_material(name: String) -> StandardMaterial3D:
+## The plain plastic material for a colour key: the track shader (track/track.gdshader),
+## which also draws the marbles' shadows on it.
+static func get_material(name: String) -> ShaderMaterial:
 	if _cache.has(name):
 		return _cache[name]
-	var m := StandardMaterial3D.new()
-	m.albedo_color = COLORS.get(name, Color.WHITE)
-	m.roughness = 0.35
-	m.metallic = 0.0
-	m.metallic_specular = 0.4
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	if _shader == null:
+		_shader = load("res://track/track.gdshader")
+	var c: Color = COLORS.get(name, Color.WHITE)
+	var m := ShaderMaterial.new()
+	m.shader = _shader
+	m.set_shader_parameter("albedo", Color(c.r, c.g, c.b))
+	m.set_shader_parameter("roughness", ROUGHNESS)
+	m.set_shader_parameter("metallic", METALLIC)
+	m.set_shader_parameter("specular", SPECULAR)
 	_cache[name] = m
 	return m
 

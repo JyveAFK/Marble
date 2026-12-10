@@ -256,7 +256,7 @@ func _init() -> void:
 	var ts := TrackStyle.new()
 	ts.pattern = TrackStyle.Pattern.STRIPES
 	var tm := ts.material_for("track", 3, 1)
-	check(is_equal_approx(float(tm.get_shader_parameter("roughness")), TrackMaterials.get_material("track").roughness)
+	check(is_equal_approx(float(tm.get_shader_parameter("roughness")), TrackMaterials.ROUGHNESS)
 		and int(ts.material_for("peg", 0, 1).get_shader_parameter("pattern")) == 0
 		and int(tm.get_shader_parameter("pattern")) == 2, "track style: plastic default, patterns skip items")
 
