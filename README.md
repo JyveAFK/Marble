@@ -203,7 +203,7 @@ marble and score the same way, but:
   wide, gentle board with two flippers at the bottom angled down to a centre gap.
 - **A** fires the left flippers and **D** the right ones, in every bay at once. A flip
   knocks any marble on it (yours too) back up the board and across to the other side
-  (`flipper_kick`, 6 m/s). Flips are unlimited for now. A marble nobody flips rolls off
+  (`flipper_kick`, 5 m/s). Flips are unlimited for now. A marble nobody flips rolls off
   the flipper and out through the gap.
 - The camera follows the **leader** (the first marble still racing), easing across when
   the lead changes. Arrow keys, < >, 1-8 or **Mine** watch a marble of your choice;

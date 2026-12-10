@@ -56,7 +56,7 @@ const REPORT_TAIL := 120.0
 @export var pinball_min_spacing := 60.0
 @export var pinball_max_spacing := 120.0
 ## Speed (m/s) a flip gives a marble back up the board.
-@export var flipper_kick := 6.0
+@export var flipper_kick := 5.0
 ## How many seconds before the watched marble reaches a flipper bay the flipper icon flashes.
 @export var flipper_warning := 3.0
 @export_group("")

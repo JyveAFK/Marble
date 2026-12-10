@@ -691,8 +691,10 @@ func _check(t: Tracker, delta: float) -> void:
 			m.apply_central_impulse((t.right * side + t.tangent * 0.4).normalized() * JAM_NUDGE * m.mass)
 	else:
 		t.slow_time = 0.0
-	if _funnel_circling(t) or _funnel_spiralling(t) or (_in_drain(t) and m.linear_velocity.length() > JAM_SPEED):
-		# Lapping the bowl on purpose, or still orbiting in towards the hole: not stuck.
+	var flipped: bool = pieces[t.piece].kind == "flipper_bay" and m.linear_velocity.length() > JAM_SPEED
+	if flipped or _funnel_circling(t) or _funnel_spiralling(t) or (_in_drain(t) and m.linear_velocity.length() > JAM_SPEED):
+		# Lapping the bowl on purpose, still orbiting in towards the hole, or being knocked
+		# about by flippers: not stuck.
 		t.best_progress = maxf(t.best_progress, t.progress)
 		t.best_time = time
 	elif t.progress > t.best_progress + STUCK_PROGRESS:

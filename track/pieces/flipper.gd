@@ -5,9 +5,10 @@ extends Node3D
 ## toward the centre gap and down the board at rest; fire() swings it up the board fast,
 ## holds, then lets it fall back.
 ##
-## The arm is a kinematic body, so marbles bounce off it and rest on it. A marble on the
-## arm when it swings is also given a kick back up the board (kick_speed), angled across
-## to the other side like a real table, so flips reliably send the leader back.
+## The arm is a kinematic body, so marbles bounce off it and rest on it. While it swings
+## up its collision is off (a fast kinematic arm would fling marbles off the track):
+## instead every marble in its sweep gets a set kick back up the board (kick_speed),
+## angled across to the other side like a real table.
 
 const GROUP := "flippers"
 ## Arm swing up the board from straight across (degrees), and swing speeds (rad/s).
@@ -25,7 +26,7 @@ const KICK_ACROSS := 0.35
 const COOLDOWN := 0.25
 
 ## Speed (m/s) a flip gives a marble back up the board (Race.flipper_kick sets it).
-static var kick_speed := 6.0
+static var kick_speed := 5.0
 
 ## -1 = left side of the track (A), +1 = right (D).
 var side := -1.0
@@ -37,6 +38,7 @@ var _angle := 0.0
 var _hold := 0.0
 var _swinging_up := false
 var _last := {}
+var _shape: CollisionShape3D
 
 
 static func create(frame: Transform3D, p_side: float, p_length: float, p_rest: float, mat: Material) -> Flipper:
@@ -67,6 +69,7 @@ func _build(mat: Material) -> void:
 	cs.transform = center
 	cs.set_meta("sfx", "diverter")
 	_arm.add_child(cs)
+	_shape = cs
 	var mesh := CapsuleMesh.new()
 	mesh.radius = RADIUS
 	mesh.height = length + RADIUS * 2.0
@@ -98,6 +101,7 @@ func fire() -> void:
 	if _hold > 0.0 or _swinging_up:
 		return
 	_swinging_up = true
+	_shape.set_deferred("disabled", true)
 	for b in _zone.get_overlapping_bodies():
 		_kick(b)
 
@@ -121,6 +125,7 @@ func _physics_process(delta: float) -> void:
 		if _angle <= up:
 			_swinging_up = false
 			_hold = HOLD
+			_shape.set_deferred("disabled", false)
 	elif _hold > 0.0:
 		_hold -= delta
 	elif _angle < rest:
