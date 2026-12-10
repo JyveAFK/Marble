@@ -41,7 +41,7 @@ func obstacle_counts() -> Dictionary:
 		counts[k] = 0
 	for p in pieces:
 		if p.family == "obstacle":
-			counts[p.kind] += 1
+			counts[p.kind] = int(counts.get(p.kind, 0)) + 1
 	return counts
 
 

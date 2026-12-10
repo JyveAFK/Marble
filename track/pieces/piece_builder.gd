@@ -32,6 +32,12 @@ static func build(spec: PieceSpec, index: int, alt_color := false) -> TrackPiece
 				_ridges(piece, body, part)
 			"pinball":
 				_pinball(piece, part)
+			"flippers":
+				for i in part.items.size():
+					var fl := Flipper.create(part.items[i], float(part.sides[i]), float(part.length), float(part.rest),
+						TrackMaterials.get_material(part.color))
+					fl.name = "Flipper%s" % ("L" if float(part.sides[i]) < 0.0 else "R")
+					piece.add_child(fl)
 			"marker":
 				var m := Marker3D.new()
 				m.name = part.name

@@ -108,3 +108,33 @@ static func icon_button(k: Glyph.Kind, tip: String, short: String, cb: Callable,
 		l.offset_top = -26.0
 		l.offset_bottom = -6.0
 	return b
+
+
+static var _check_on: Texture2D
+static var _check_off: Texture2D
+
+
+## Gives a CheckBox clear on/off boxes: an outlined light box when off, a filled accent
+## box with a dark centre mark when on (the default theme's empty box is nearly invisible
+## on the dark cards).
+static func style_check(c: CheckBox) -> void:
+	if _check_on == null:
+		_check_off = _check_texture(false)
+		_check_on = _check_texture(true)
+	for key: String in ["unchecked", "unchecked_disabled"]:
+		c.add_theme_icon_override(key, _check_off)
+	for key: String in ["checked", "checked_disabled"]:
+		c.add_theme_icon_override(key, _check_on)
+	c.add_theme_color_override("font_color", INK)
+
+
+static func _check_texture(on: bool) -> Texture2D:
+	var n := 22
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var edge := ACCENT if on else INK_DIM
+	img.fill_rect(Rect2i(1, 1, n - 2, n - 2), edge)
+	img.fill_rect(Rect2i(4, 4, n - 8, n - 8), ACCENT if on else Color(0.1, 0.11, 0.15))
+	if on:
+		img.fill_rect(Rect2i(8, 8, n - 16, n - 16), Color(0.08, 0.08, 0.1))
+	return ImageTexture.create_from_image(img)

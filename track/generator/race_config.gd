@@ -7,6 +7,11 @@ extends Resource
 @export var length_minutes := 3.0
 ## Index (0-7) of the marble the player picked.
 @export var player_marble := 0
+## Pinball mode: flipper bays (ObstacleBuilder "flipper_bay") come up every
+## flipper_min..flipper_max metres along the track (picked per bay by the seed).
+@export var pinball := false
+@export var flipper_min := 60.0
+@export var flipper_max := 120.0
 
 
 static func make(p_seed: int, p_minutes: float, p_marble := 0) -> RaceConfig:

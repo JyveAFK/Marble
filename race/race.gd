@@ -51,6 +51,16 @@ const REPORT_TAIL := 120.0
 ## are exactly the same and the setup page hides the stat pips.
 @export var use_marble_stats := false
 
+@export_group("Pinball mode")
+## Metres along the track between flipper bays (each gap picked by the seed in this range).
+@export var pinball_min_spacing := 60.0
+@export var pinball_max_spacing := 120.0
+## Speed (m/s) a flip gives a marble back up the board.
+@export var flipper_kick := 5.0
+## How many seconds before the watched marble reaches a flipper bay the flipper icon flashes.
+@export var flipper_warning := 3.0
+@export_group("")
+
 @export_group("Betting and seasons (M5)")
 ## Lets the player bet coins on a marble before each race (Betting). Off by default.
 @export var betting_enabled := false
@@ -98,6 +108,10 @@ var bet_top3 := false
 var bet := {}
 var bet_result := {}
 var season_result := {}
+## Pinball mode: the camera follows whoever is leading until the player picks a marble to
+## watch (arrow keys, < >, 1-8); Space goes back to following the leader.
+var follow_leader := true
+var _autoflip := 0.0
 var _cli := {}
 var _shot_done := false
 var _build_id := 0
@@ -133,6 +147,8 @@ func _ready() -> void:
 		seasons_enabled = true
 	if _cli.has("pacing"):
 		pack_pacing = true
+	if _cli.has("pinball"):
+		config.pinball = true
 	Marble.use_stats = use_marble_stats
 	if _cli.has("standings_all"):
 		for k in ["standings_dots", "standings_player_bar", "standings_mono_gap", "standings_gap_seconds",
@@ -185,6 +201,10 @@ func start_race() -> void:
 	DebugOverlay.seed_text = str(config.track_seed)
 	hud.show_building()
 	await get_tree().process_frame
+	config.flipper_min = pinball_min_spacing
+	config.flipper_max = pinball_max_spacing
+	Flipper.kick_speed = flipper_kick
+	follow_leader = true
 	layout = TrackGenerator.generate(config)
 	if not layout.ok:
 		hud.show_message("Couldn't build a track for seed %d: %s" % [config.track_seed, layout.error])
@@ -201,7 +221,7 @@ func start_race() -> void:
 	flow.marble_reset.connect(_on_marble_reset)
 	audio.attach(marbles, builder.pieces)
 	cam.setup(flow, layout.bounds())
-	watch(config.player_marble)
+	_watch(config.player_marble)
 	var finish: TrackPiece = builder.pieces[builder.pieces.size() - 1]
 	(finish.get_node("FinishLine") as Area3D).body_entered.connect(_on_finish_line)
 	countdown = countdown_time
@@ -270,6 +290,17 @@ func _physics_process(delta: float) -> void:
 
 
 func _process(delta: float) -> void:
+	if config.pinball and follow_leader and flow != null and state >= State.COUNTDOWN:
+		var lead := leader()
+		if lead >= 0 and lead != watched:
+			_watch(lead)
+	if config.pinball and _cli.has("autoflip") and state == State.RACING:
+		# Test aid: flip both sides now and then.
+		_autoflip -= delta
+		if _autoflip <= 0.0:
+			_autoflip = 1.3
+			Flipper.fire_side(get_tree(), -1.0)
+			Flipper.fire_side(get_tree(), 1.0)
 	if next_countdown > 0.0:
 		next_countdown -= delta
 		if next_countdown <= 0.0:
@@ -346,7 +377,7 @@ func _end_race() -> void:
 ## Puts the player's bet on this race (refunding one left on a race that was abandoned).
 func _take_bet() -> void:
 	refund_bet()
-	if betting_enabled and not report_mode:
+	if betting_enabled and not report_mode and not config.pinball:
 		bet = Betting.place(bet_marble, bet_choice, bet_top3 and top3_bets_enabled)
 
 
@@ -436,7 +467,29 @@ static func print_report(r: Dictionary) -> void:
 		print("  switch %-18s route passes %s" % [s.kind, s.passes])
 
 
+## The marble leading the race that hasn't finished yet (-1 if none).
+func leader() -> int:
+	for t in flow.standings(finish_order):
+		if not finish_times.has(t.marble.index):
+			return t.marble.index
+	return -1
+
+
+## Watch a marble picked by the player (in Pinball mode this stops following the leader).
 func watch(i: int) -> void:
+	follow_leader = false
+	_watch(i)
+
+
+## Pinball mode: back to following the leader.
+func watch_leader() -> void:
+	follow_leader = true
+	var lead := leader()
+	if lead >= 0:
+		_watch(lead)
+
+
+func _watch(i: int) -> void:
 	if marbles.is_empty():
 		return
 	watched = posmod(i, marbles.size())
@@ -460,12 +513,18 @@ func _unhandled_input(event: InputEvent) -> void:
 		watch(k - KEY_1)
 	elif k == KEY_TAB:
 		watch(watched + (-1 if event.shift_pressed else 1))
+	elif config.pinball and (k == KEY_A or k == KEY_D):
+		# Pinball mode: A and D fire the left and right flippers in every bay.
+		Flipper.fire_side(get_tree(), -1.0 if k == KEY_A else 1.0)
 	elif k == KEY_LEFT or k == KEY_A:
 		watch(watched - 1)
 	elif k == KEY_RIGHT or k == KEY_D:
 		watch(watched + 1)
 	elif k == KEY_SPACE:
-		watch(config.player_marble)
+		if config.pinball:
+			watch_leader()
+		else:
+			watch(config.player_marble)
 	elif k == KEY_O:
 		cam.toggle_overview()
 	elif k == KEY_R and state >= State.COUNTDOWN:

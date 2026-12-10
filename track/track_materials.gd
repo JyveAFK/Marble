@@ -21,6 +21,8 @@ const COLORS := {
 	"pinball": Color("3c40c6"),
 	"bumper": Color("ff3f5f"),
 	"kicker": Color("2ed573"),
+	"flipper_bay": Color("5f6fd8"),
+	"flipper": Color("f5f6fa"),
 	"chokepoint": Color("ffb142"),
 	"dish": Color("f8a5c2"),
 	"fork_post": Color("70a1ff"),

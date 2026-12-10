@@ -18,7 +18,7 @@ const FINISHES := {
 ## Track colours that are items (pegs, bumpers, gates...): they take the finish but never
 ## the pattern.
 const ITEM_KEYS := ["peg", "bumper", "diverter", "kicker", "switch", "gate", "start", "finish",
-	"finish_bar", "island", "ridge", "fork_post", "gate_wall"]
+	"finish_bar", "island", "ridge", "fork_post", "gate_wall", "flipper"]
 ## Sections cycle through this many looks when variation is above 0.
 const VARIANTS := 4
 

@@ -65,6 +65,10 @@ var _bet_stake: OptionButton
 var _bet_kind: OptionButton
 var _coins_label: Label
 var _bet_label: Label
+var _mode_opt: OptionButton
+## Pinball mode: flipper icon that pulses as the watched marble nears a flipper bay.
+var _flip_icon: Control
+var _flip_time := 0.0
 var _clock: Label
 var _toast: Label
 var _toast_time := 0.0
@@ -210,6 +214,12 @@ func _make_setup() -> void:
 	_time_opt.custom_minimum_size = Vector2(0, 44)
 	_time_opt.add_theme_font_size_override("font_size", 20)
 	grid.add_child(_time_opt)
+	grid.add_child(UiStyle.label("Mode", 20, UiStyle.INK_DIM))
+	_mode_opt = _small_option(["Race", "Pinball (A / D flippers)"])
+	_mode_opt.custom_minimum_size = Vector2(0, 44)
+	_mode_opt.add_theme_font_size_override("font_size", 20)
+	_mode_opt.item_selected.connect(func(_i: int) -> void: _update_bet_row())
+	grid.add_child(_mode_opt)
 	# M5 betting (only when the Race node's betting_enabled is on).
 	var bet_l := UiStyle.label("Bet", 20, UiStyle.INK_DIM)
 	grid.add_child(bet_l)
@@ -330,8 +340,8 @@ func show_setup() -> void:
 	_length_opt.select(maxi(0, LENGTHS.find(c.length_minutes)))
 	_pick(c.player_marble)
 	_stats_row.visible = race.use_marble_stats
-	for cell in _bet_cells:
-		cell.visible = race.betting_enabled
+	_mode_opt.select(1 if c.pinball else 0)
+	_update_bet_row()
 	_bet_kind.visible = race.top3_bets_enabled
 	if race.betting_enabled:
 		_bet_marble.select(race.bet_marble)
@@ -341,11 +351,18 @@ func show_setup() -> void:
 	_setup.visible = true
 
 
+## The bet row shows only when betting is on, and never in Pinball mode.
+func _update_bet_row() -> void:
+	for cell in _bet_cells:
+		cell.visible = race.betting_enabled and _mode_opt.selected == 0
+
+
 func _on_start() -> void:
 	var c: RaceConfig = race.config
 	c.track_seed = RaceConfig.seed_from_text(_seed_edit.text if _seed_edit.text != "" else "1")
 	c.length_minutes = LENGTHS[_length_opt.selected]
 	c.player_marble = _picked
+	c.pinball = _mode_opt.selected == 1
 	race.bet_marble = _bet_marble.selected
 	race.bet_choice = _bet_stake.selected
 	race.bet_top3 = _bet_kind.selected == 1
@@ -406,6 +423,18 @@ func _make_race_ui() -> void:
 	_watch_bar.add_child(_watch_label)
 	_watch_bar.add_child(_button(">", func() -> void: race.watch(race.watched + 1)))
 	_watch_bar.add_child(_button("Mine", func() -> void: race.watch(race.config.player_marble)))
+	_watch_bar.add_child(_button("Leader", func() -> void: race.watch_leader()))
+	_flip_icon = FlipperIcon.new()
+	_flip_icon.custom_minimum_size = Vector2(120, 56)
+	_flip_icon.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_flip_icon.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_flip_icon.offset_left = -60
+	_flip_icon.offset_right = 60
+	_flip_icon.offset_top = 96
+	_flip_icon.offset_bottom = 152
+	_flip_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_flip_icon.visible = false
+	add_child(_flip_icon)
 	_watch_bar.add_child(_button("Overview", func() -> void: race.cam.toggle_overview()))
 
 
@@ -456,6 +485,9 @@ func show_race() -> void:
 	_standings_panel.visible = true
 	_clock.visible = true
 	_watch_bar.visible = true
+	for b in _watch_bar.get_children():
+		if b is Button and (b as Button).text == "Leader":
+			b.visible = race.config.pinball
 	_leader_trail.clear()
 	for i: int in _rows:
 		_rows[i].y = -1.0
@@ -464,7 +496,8 @@ func show_race() -> void:
 
 func on_watch(m: Marble) -> void:
 	var mine: bool = m.index == race.config.player_marble
-	_watch_label.text = "Watching %s%s" % [m.marble_name, " (yours)" if mine else ""]
+	var what := "Leader" if race.config.pinball and race.follow_leader else "Watching"
+	_watch_label.text = "%s %s%s" % [what, m.marble_name, " (yours)" if mine else ""]
 	_watch_label.add_theme_color_override("font_color", m.color.lightened(0.3))
 
 
@@ -508,6 +541,7 @@ func _process(delta: float) -> void:
 		else:
 			_next_label.text = ""
 		_stop_button.visible = race.next_countdown > 0.0
+	_update_flip_icon(delta)
 	if not _clock.visible:
 		return
 	match race.state:
@@ -526,6 +560,31 @@ func _process(delta: float) -> void:
 	if _refresh <= 0.0:
 		_refresh = 0.25
 		_refresh_standings()
+
+
+## Pinball mode: pulse the flipper icon while the watched marble is within
+## race.flipper_warning seconds of a flipper bay, or in one.
+func _update_flip_icon(delta: float) -> void:
+	var near := false
+	if race.config.pinball and race.flow != null and _clock.visible and race.state >= Race.State.COUNTDOWN \
+			and race.watched < race.marbles.size():
+		var m: Marble = race.marbles[race.watched]
+		var t := race.flow.tracker_of(m)
+		var speed := maxf(m.linear_velocity.length(), 0.5)
+		for p: TrackPiece in race.builder.pieces:
+			if p.kind != "flipper_bay":
+				continue
+			var ahead := p.start_progress - t.progress
+			var inside := t.progress >= p.start_progress and t.progress <= p.start_progress + p.length
+			if inside or (ahead > 0.0 and ahead / speed < race.flipper_warning):
+				near = true
+				break
+	_flip_icon.visible = near
+	if near:
+		_flip_time += delta
+		_flip_icon.modulate.a = 0.55 + 0.45 * absf(sin(_flip_time * 6.0))
+	else:
+		_flip_time = 0.0
 
 
 func _refresh_standings() -> void:

@@ -23,10 +23,21 @@ var weights := PackedFloat32Array()
 var total_time := 0.0
 var progress := 0.0
 var curves_left := 0
+## Pinball mode: metres between flipper bays (min, max); x = 0 means no bays.
+var flipper_spacing := Vector2.ZERO
 
 
 static func generate(config: RaceConfig) -> TrackLayout:
+	if config.pinball:
+		return generate_pinball(config.track_seed, config.length_minutes, config.flipper_min, config.flipper_max)
 	return generate_seed(config.track_seed, config.length_minutes)
+
+
+## A Pinball mode track: the classic generator plus a flipper bay every min..max metres.
+static func generate_pinball(p_seed: int, minutes: float, spacing_min: float, spacing_max: float) -> TrackLayout:
+	var gen := TrackGenerator.new()
+	gen.flipper_spacing = Vector2(maxf(10.0, spacing_min), maxf(maxf(10.0, spacing_min), spacing_max))
+	return gen._run(p_seed, minutes)
 
 
 static func generate_seed(p_seed: int, minutes: float) -> TrackLayout:
@@ -120,6 +131,12 @@ func _next_piece(remaining: float) -> PieceSpec:
 	var pos := last.exit_pos
 	var heading := last.exit_heading
 	var spec: PieceSpec = null
+	if _bay_due():
+		spec = ObstacleBuilder.build("flipper_bay", rng)
+		if spec.est_time <= remaining:
+			spec.place(pos, heading)
+			return spec
+		spec = null
 	if curves_left > 0 or remaining < 25.0:
 		var kind := CurveBuilder.pick_kind(rng)
 		if last.kind in LOOPING_KINDS and kind in LOOPING_KINDS:
@@ -134,6 +151,29 @@ func _next_piece(remaining: float) -> PieceSpec:
 			return null
 		spec.place(pos, heading)
 	return spec
+
+
+## True when the track has run far enough since the last flipper bay (Pinball mode).
+## The gap for each bay comes from the seed and the bay's number, so backtracking
+## (which pops pieces) gives the same answer again.
+func _bay_due() -> bool:
+	if flipper_spacing.x <= 0.0:
+		return false
+	var count := 0
+	var since := 0.0
+	var found := false
+	for i in range(pieces.size() - 1, -1, -1):
+		var p: PieceSpec = pieces[i]
+		if p.kind == "flipper_bay":
+			count += 1
+			if not found:
+				since = progress - (p.start_progress + p.length)
+				found = true
+	if not found:
+		since = progress
+	var r := RandomNumberGenerator.new()
+	r.seed = hash([rng.seed, count, "flipper_bay"])
+	return since >= r.randf_range(flipper_spacing.x, flipper_spacing.y)
 
 
 func _try_push(spec: PieceSpec) -> bool:
