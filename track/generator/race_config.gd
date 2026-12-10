@@ -7,11 +7,12 @@ extends Resource
 @export var length_minutes := 3.0
 ## Index of the marble the player picked (0 = marble 1).
 @export var player_marble := 0
-## Marbles in the race: marbles 1..marble_count race (Race.marble_count, halved by the
-## setup page's "Marbles" option).
+## Marbles in the race: marbles 1..marble_count race (setup page "Marbles" option:
+## 4, 8, 16 or 32; Race.marble_count until the player picks).
 @export var marble_count := 8
-## Setup page "Marbles" option: race half the field (marbles 1-4 of 8).
-@export var half_field := false
+## Fields over 8 only: every marble's place scores for its colour (place p of N scores
+## N - p + 1) and the colours are ranked by total. Off: your colour's best finisher scores.
+@export var colours_count := false
 ## Pinball mode: flipper bays (ObstacleBuilder "flipper_bay") come up every
 ## flipper_min..flipper_max metres along the track (picked per bay by the seed).
 @export var pinball := false

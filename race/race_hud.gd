@@ -69,8 +69,12 @@ var _bet_kind: OptionButton
 var _coins_label: Label
 var _bet_label: Label
 var _mode_opt: OptionButton
-## Setup "Marbles": full field or half (marbles 1-4 of 8).
+## Setup "Marbles": 4, 8, 16 or 32 (Race.FIELD_SIZES).
 var _field_opt: OptionButton
+## Setup scoring for fields over 8: "Selected colour wins" / "Colours count".
+var _score_opt: OptionButton
+## End card: colours ranked by points ("Colours count").
+var _colours_box: HFlowContainer
 var _pick_title: Label
 ## Pinball mode: flipper icon that pulses as the watched marble nears a flipper bay.
 var _flip_icon: Control
@@ -230,12 +234,19 @@ func _make_setup() -> void:
 	mode_row.add_theme_constant_override("separation", 8)
 	_mode_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mode_row.add_child(_mode_opt)
-	_field_opt = _small_option(["8", "4"])
+	_field_opt = _small_option(Race.FIELD_SIZES.map(func(n: int) -> String: return "%d marbles" % n))
 	_field_opt.custom_minimum_size = Vector2(0, 44)
 	_field_opt.add_theme_font_size_override("font_size", 20)
 	_field_opt.tooltip_text = "Marbles in the race"
 	_field_opt.item_selected.connect(func(_i: int) -> void: _update_field())
 	mode_row.add_child(_field_opt)
+	_score_opt = _small_option(["Selected colour wins", "Colours count"])
+	_score_opt.custom_minimum_size = Vector2(0, 44)
+	_score_opt.add_theme_font_size_override("font_size", 20)
+	_score_opt.tooltip_text = "Selected colour wins: your colour's best marble scores.\n" + \
+			"Colours count: every marble's place scores for its colour, most points wins."
+	_score_opt.item_selected.connect(func(_i: int) -> void: _pick(_picked))
+	mode_row.add_child(_score_opt)
 	grid.add_child(mode_row)
 	# M5 betting (only when the Race node's betting_enabled is on).
 	var bet_l := UiStyle.label("Bet", 20, UiStyle.INK_DIM)
@@ -336,8 +347,9 @@ func _pick(i: int) -> void:
 	_picked = i
 	_picker.select(i)
 	if _picker.colour_only:
-		var team := race.field_size(_field_opt.selected == 1) / Marble.NAMES.size()
-		_picked_label.text = "Team %s  (%d marbles, best one scores)" % [Marble.NAMES[i], team]
+		var team := _field_size() / Marble.NAMES.size()
+		_picked_label.text = "Team %s  (%d marbles, %s)" % [Marble.NAMES[i], team,
+				"every place scores" if _score_opt.selected == 1 else "best one scores"]
 	else:
 		_picked_label.text = "%d %s  (%s %s)" % [i + 1, Marble.name_of(i), Marble.LOOKS[i][1], Marble.LOOKS[i][0]]
 	_picked_label.add_theme_color_override("font_color", (Marble.COLORS[i] as Color).lightened(0.3))
@@ -363,11 +375,17 @@ func show_setup() -> void:
 	_pick(c.player_marble)
 	_stats_row.visible = race.use_marble_stats
 	_mode_opt.select(1 if c.pinball else 0)
-	var full := race.field_size(false)
-	var half := race.field_size(true)
-	_field_opt.set_item_text(0, "%d marbles" % full)
-	_field_opt.set_item_text(1, "%d marbles" % half)
-	_field_opt.select(1 if c.half_field else 0)
+	var want := "%d marbles" % c.marble_count
+	var k := -1
+	for j in _field_opt.item_count:
+		if _field_opt.get_item_text(j) == want:
+			k = j
+	if k < 0:
+		# A test size from the Race node or --marbles: shown as its own entry.
+		_field_opt.add_item(want)
+		k = _field_opt.item_count - 1
+	_field_opt.select(k)
+	_score_opt.select(1 if c.colours_count else 0)
 	_update_field()
 	_update_bet_row()
 	_bet_kind.visible = race.top3_bets_enabled
@@ -379,9 +397,17 @@ func show_setup() -> void:
 	_setup.visible = true
 
 
-## Marbles option: fades the marbles not racing in the picker and the bet list.
+## Marbles picked on the setup page.
+func _field_size() -> int:
+	var text := _field_opt.get_item_text(maxi(0, _field_opt.selected))
+	return clampi(int(text.get_slice(" ", 0)), 2, Marble.MAX_MARBLES)
+
+
+## Marbles option: fades the marbles not racing in the picker and the bet list, and shows
+## the scoring option for big fields.
 func _update_field() -> void:
-	var n := race.field_size(_field_opt.selected == 1)
+	var n := _field_size()
+	_score_opt.visible = n > Marble.NAMES.size()
 	# Big fields: you back a colour, not a numbered marble.
 	_picker.set_colour_only(n > Marble.NAMES.size())
 	_pick_title.text = "Pick your colour" if _picker.colour_only else "Pick your marble"
@@ -407,8 +433,10 @@ func _on_start() -> void:
 	c.length_minutes = LENGTHS[_length_opt.selected]
 	c.player_marble = _picked
 	c.pinball = _mode_opt.selected == 1
-	c.half_field = _field_opt.selected == 1
-	GameSettings.set_option("half_field", c.half_field)
+	c.marble_count = _field_size()
+	c.colours_count = _score_opt.selected == 1
+	GameSettings.set_option("colours_count", c.colours_count)
+	GameSettings.set_option("marble_count", c.marble_count)
 	race.bet_marble = _bet_marble.selected
 	race.bet_choice = _bet_stake.selected
 	race.bet_top3 = _bet_kind.selected == 1
@@ -792,6 +820,10 @@ func _make_results() -> void:
 	_bet_label = UiStyle.label("", 16, UiStyle.ACCENT)
 	_bet_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(_bet_label)
+	_colours_box = HFlowContainer.new()
+	_colours_box.alignment = FlowContainer.ALIGNMENT_CENTER
+	_colours_box.add_theme_constant_override("h_separation", 14)
+	v.add_child(_colours_box)
 	v.add_child(HSeparator.new())
 	var stats_center := CenterContainer.new()
 	v.add_child(stats_center)
@@ -893,9 +925,31 @@ func show_results(rows: Array) -> void:
 			LENGTH_NAMES[maxi(0, LENGTHS.find(race.config.length_minutes))],
 			winner.get("name", "-"), float(winner.get("time", 0.0))]
 	var pts: int = mine.get("points", 0)
+	var by_colour := race.colours_scoring()
+	for child in _colours_box.get_children():
+		child.queue_free()
+	_colours_box.visible = by_colour
+	if by_colour:
+		# Colours count: your colour's total and rank, and every colour's total.
+		var team := race.config.player_marble
+		var rank := race.colour_rank(team)
+		var table := race.colour_table()
+		pts = int(race.colour_points().get(team, 0))
+		_end_title.text = ("Team %s wins!" % Marble.NAMES[team]) if rank == 1 else \
+				"Team %s %s of %d colours" % [Marble.NAMES[team], _ordinal(rank), table.size()]
+		for k in table.size():
+			var col: int = table[k].colour
+			var cell := HBoxContainer.new()
+			cell.add_theme_constant_override("separation", 4)
+			var sw := _swatch(Marble.COLORS[col], 12)
+			sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			cell.add_child(sw)
+			cell.add_child(UiStyle.label("%d. %s %d" % [k + 1, Marble.NAMES[col], int(table[k].points)], 15,
+					UiStyle.ACCENT if col == team else UiStyle.INK))
+			_colours_box.add_child(cell)
 	_score_label.text = "Score +%d" % pts
 	_total_label.text = "Total %d after %d race%s" % [race.session_points, race.races_run, "" if race.races_run == 1 else "s"] + \
-			("   (too late for points)" if finished and pts == 0 else "")
+			("   (too late for points)" if finished and pts == 0 and not by_colour else "")
 	_bet_label.text = _bet_season_text()
 	_bet_label.visible = _bet_label.text != ""
 	var t: float = mine.get("time", -1.0)

@@ -160,6 +160,8 @@ static func build(kind: String, rng: RandomNumberGenerator, start: Vector3, head
 ## than just bounced back. They stand only a few centimetres proud of the floor, so they
 ## knock marbles about but never stop them.
 ## max_items > 0: only that many bumps, spread along the turn (for otherwise empty curves).
+## max_items == 0: a "run" keeps only the long ridges (every LONG_RIDGE_EVERY-th row, at
+## least one); rows of short ridges slowed the whole pack, so they are no longer built.
 static func _add_ridges(spec: PieceSpec, curv: Callable, rng: RandomNumberGenerator, max_items := 0) -> void:
 	var path := spec.path
 	var length := path.length()
@@ -185,6 +187,7 @@ static func _add_ridges(spec: PieceSpec, curv: Callable, rng: RandomNumberGenera
 	var piece_len := reach / cos(sweep) if style == "ridges" else 0.5
 	var items := []
 	var long_items := []
+	var long_spare := []
 	var long_len := (2.0 * hw - LONG_RIDGE_GAP) / cos(sweep)
 	var row := 0
 	s = 1.5
@@ -207,8 +210,12 @@ static func _add_ridges(spec: PieceSpec, curv: Callable, rng: RandomNumberGenera
 				center = wall + outward * inset + d * piece_len * 0.5
 			# The shape's long axis is its local Y.
 			var basis := Basis(up, d, up.cross(d))
-			if max_items <= 0 and row % LONG_RIDGE_EVERY == LONG_RIDGE_EVERY - 1:
-				long_items.append(Transform3D(basis, wall + d * long_len * 0.5))
+			if max_items <= 0:
+				var long_xf := Transform3D(basis, wall + d * long_len * 0.5)
+				if row % LONG_RIDGE_EVERY == LONG_RIDGE_EVERY - 1:
+					long_items.append(long_xf)
+				else:
+					long_spare.append(long_xf)
 			else:
 				items.append(Transform3D(basis, center))
 			row += 1
@@ -219,11 +226,13 @@ static func _add_ridges(spec: PieceSpec, curv: Callable, rng: RandomNumberGenera
 		for i in max_items:
 			few.append(items[int((float(i) + 0.5) * items.size() / max_items)])
 		items = few
-	if items.is_empty():
-		return
-	spec.parts.append({"type": "ridges", "style": style, "items": items, "radius": radius,
-		"length": piece_len, "color": "ridge"})
-	spec.params["inner_" + style] = items.size()
+	if max_items <= 0 and long_items.is_empty() and not long_spare.is_empty():
+		# A short run still gets one long ridge, in the middle of the turn.
+		long_items.append(long_spare[int(long_spare.size() / 2.0)])
+	if not items.is_empty():
+		spec.parts.append({"type": "ridges", "style": style, "items": items, "radius": radius,
+			"length": piece_len, "color": "ridge"})
+		spec.params["inner_" + style] = items.size()
 	if not long_items.is_empty():
 		spec.parts.append({"type": "ridges", "style": "ridges", "items": long_items, "radius": 0.11,
 			"length": long_len, "color": "ridge"})

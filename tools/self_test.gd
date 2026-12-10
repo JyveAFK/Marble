@@ -185,6 +185,36 @@ func _init() -> void:
 	check(turning > 0 and float(with_bumps) / turning > 0.85 and long_rows > 0,
 		"turning curves get ridges or bumps (%d of %d), long rows get long ridges (%d)" % [with_bumps, turning, long_rows])
 
+	# Curves have no rows of short ridges any more: only long ridges, or a few bumps.
+	var short_rows := 0
+	for sd in range(1, 41):
+		for pc: PieceSpec in TrackGenerator.generate_seed(sd, 5.0).pieces:
+			if pc.params.has("inner_ridges") or int(pc.params.get("inner_bumps", 0)) > CurveBuilder.FEW_BUMPS_MAX:
+				short_rows += 1
+	check(short_rows == 0, "no rows of short inner-curve ridges or bumps (%d found)" % short_rows)
+
+	# Funnel collision is a light mesh, and the coarse whole-path search finds the same
+	# nearest sample as a full scan.
+	var light := true
+	var coarse_ok := true
+	var scan_rng := RandomNumberGenerator.new()
+	scan_rng.seed = 7
+	for kind: String in ["funnel", "dish"]:
+		var fspec := ObstacleBuilder.build(kind, RandomNumberGenerator.new())
+		for part in fspec.parts:
+			if part.type == "funnel":
+				light = light and ChannelMesh.funnel(part).faces.size() / 3 < 1500
+		var fpath: TrackPath = fspec.path
+		for _k in 300:
+			var at := fpath.points[scan_rng.randi_range(0, fpath.size() - 1)] + \
+					Vector3(scan_rng.randf_range(-0.4, 0.4), 0.1, scan_rng.randf_range(-0.4, 0.4))
+			var full := TrackFlow._scan(fpath, at, 0, fpath.size() - 1)
+			var quick := TrackFlow._scan_coarse(fpath, at, scan_rng.randi_range(0, fpath.size() - 1))
+			if quick.y > full.y + 0.01:
+				coarse_ok = false
+	check(light, "funnel collision meshes stay under 1500 triangles")
+	check(coarse_ok, "coarse funnel search finds the nearest path sample")
+
 	# Pinball kicks never send a marble back up the board.
 	var kicks_ok := true
 	for style in ["bumpers", "kickers"]:

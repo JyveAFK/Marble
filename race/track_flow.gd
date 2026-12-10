@@ -15,6 +15,10 @@ signal marble_reset(marble: Marble, reason: String)
 
 ## Samples searched either side of the last known position (4 m).
 const WINDOW := 16
+## Funnels: the whole-path search looks at every COARSE_STEP-th sample first.
+const COARSE_STEP := 4
+## Off: the old full scan of a funnel's path every tick (--heavy_funnel, for comparing).
+static var coarse_funnel_scan := true
 const ASSIST_ACCEL := 4.0
 const BRAKE_ACCEL := 4.0
 ## Speed band around each piece's nominal speed: pushed up to it, braked above HIGH.
@@ -79,6 +83,8 @@ const WALL_GUARD_DOWN := 5.0
 const SLIPSTREAM_BOOST := 1.04
 const SLIPSTREAM_GAP := 1.3
 const SLIPSTREAM_LATERAL := 0.5
+## Marbles ahead checked for a slipstream.
+const SLIPSTREAM_LOOK := 6
 ## After the laps, a marble still circling in the bowl isn't counted as stuck for this long
 ## (it spirals in slowly on a shallow cone, so its progress along the centreline creeps).
 const FUNNEL_SPIRAL_GRACE := 20.0
@@ -229,7 +235,8 @@ func _rank() -> void:
 		t.slipstream = false
 		if i == 0 or t.finished:
 			continue
-		for j in range(i - 1, -1, -1):
+		# Only the few marbles just ahead (a tight pack of 32 made this a full n² loop).
+		for j in range(i - 1, maxi(-1, i - 1 - SLIPSTREAM_LOOK), -1):
 			var ahead := order[j] as Tracker
 			if ahead.progress - t.progress > SLIPSTREAM_GAP:
 				break
@@ -248,14 +255,18 @@ func _track_stats(delta: float) -> void:
 		t.max_speed = maxf(t.max_speed, v)
 		if t.marble.on_track:
 			t.distance += v * delta
-	for i in trackers.size():
-		for j in range(i + 1, trackers.size()):
-			var a := trackers[i]
+	var n := trackers.size()
+	for i in n:
+		var a := trackers[i]
+		if a.finished:
+			continue
+		for j in range(i + 1, n):
 			var b := trackers[j]
-			var key := "%d:%d" % [i, j]
-			var gap := a.progress - b.progress
-			if a.finished or b.finished:
+			if b.finished:
 				continue
+			# Integer key (a string per pair per tick was slow with 32 marbles).
+			var key := i * 64 + j
+			var gap := a.progress - b.progress
 			if not _pair_ahead.has(key):
 				_pair_ahead[key] = gap >= 0.0
 				continue
@@ -303,6 +314,24 @@ static func _scan(path: TrackPath, pos: Vector3, from: int, to: int) -> Vector2:
 	return Vector2(best_i, best)
 
 
+## Nearest sample over the whole path, cheaply: every COARSE_STEP-th sample, then the
+## samples round the best of those and round the marble's last index. A full scan of a
+## funnel's spiral for every marble every tick was the bulk of the script time when a
+## big pack poured into the bowl.
+static func _scan_coarse(path: TrackPath, pos: Vector3, last: int) -> Vector2:
+	var best := Vector2(0, INF)
+	var i := 0
+	var n := path.size()
+	while i < n:
+		var d := path.points[i].distance_squared_to(pos)
+		if d < best.y:
+			best = Vector2(i, d)
+		i += COARSE_STEP
+	var fine := _scan(path, pos, int(best.x) - COARSE_STEP, int(best.x) + COARSE_STEP)
+	var near := _scan(path, pos, last - WINDOW, last + WINDOW)
+	return near if near.y <= fine.y else fine
+
+
 func _locate(t: Tracker) -> void:
 	var pos := t.marble.global_position
 	var routes: Array = paths[t.piece]
@@ -313,9 +342,16 @@ func _locate(t: Tracker) -> void:
 	for r in routes.size():
 		var p: TrackPath = routes[r]
 		var c := t.idx if r == t.route else roundi(float(t.idx) * p.size() / cur_size)
-		# In a bowl the whole path is searched: a marble knocked inwards jumps laps, and a
-		# short window can latch it onto the hole's drop section instead (see _apply).
-		var res := _scan(p, pos, 0, p.size() - 1) if _funnels.has(t.piece) else _scan(p, pos, c - WINDOW, c + WINDOW)
+		# In a bowl the whole path is searched (coarsely, see _scan_coarse): a marble
+		# knocked inwards jumps laps, and a short window can latch it onto the hole's drop
+		# section instead (see _apply).
+		var res: Vector2
+		if not _funnels.has(t.piece):
+			res = _scan(p, pos, c - WINDOW, c + WINDOW)
+		elif coarse_funnel_scan:
+			res = _scan_coarse(p, pos, c)
+		else:
+			res = _scan(p, pos, 0, p.size() - 1)
 		if res.y < best.y:
 			best = res
 			best_r = r
