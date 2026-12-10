@@ -76,6 +76,11 @@ func _ready() -> void:
 	_row_label(grid, "Invert drag")
 	grid.add_child(_check(GameSettings.invert_drag, "invert_drag"))
 
+	_heading(box, "Race")
+	grid = _grid(box, 2)
+	_row_label(grid, "Pack pacing (keep marbles bunched)")
+	grid.add_child(_check(GameSettings.pack_pacing, "pack_pacing"))
+
 	box.add_child(UiStyle.text_button("Back", func() -> void: closed.emit(), true, 22, 48.0))
 
 

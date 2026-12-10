@@ -63,12 +63,12 @@ distance, drag speed and invert. Everything saves as it changes
 `place_rules_interval` (1 s: how often the place used by the race-place rules is
 refreshed, so marbles don't flip between two places' rules every tick; standings,
 HUD and passing stats stay live, slipstream stays per tick).
-`pack_pacing` (on): marbles are pushed up to each piece's set speed and braked above
-it, which keeps the pack together and the winner near the route's time. Untick it to
-let them spread out: gravity sets the speed, stalling marbles still get a push, speed
-is capped at `free_speed_cap` (1.8) x the set speed, and the race-place speed rules and
-slipstream become a small push or drag along the track. `--no_pacing` does the same
-from the command line.
+**Pack pacing** (off by default; Options screen "Pack pacing", or tick `pack_pacing`
+on the `Race` node to force it on, or `--pacing`): marbles are pushed up to each piece's
+set speed and braked above it, which keeps the pack together and the winner near the
+route's time. Off, gravity sets the speed: stalling marbles still get a push, speed is
+capped at `free_speed_cap` (1.8) x the set speed, and the race-place speed rules and
+slipstream become a small push or drag along the track.
 
 **Track style (inspector only for now).** Select the `Track` node in
 `race/race.tscn` (or the root of `ui/track_debug.tscn`) and give **Style** a new
@@ -157,6 +157,9 @@ replaces them with measured values.
   lane. Route i drops i steps first and the rest at the end, so crossing routes
   are always a step apart in height and all merge at the same height. Every
   route keeps descending.
+- **Curve ridges/bumps**: 30% of turning curves get a row of angled ridges or bumps on
+  the inner side; in a long row every 20th ridge reaches most of the way across to
+  push marbles right out wide. 90% of the other turning curves get 1 to 3 bumps.
 - **Peg boards** come standard, long, wide or long and wide, with one round
   bumper against each side wall (staggered, one higher up than the other) that
   kicks marbles back in towards the middle; **diverter boards** hold 1 to 5 diverters.
