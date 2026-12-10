@@ -10,6 +10,14 @@ const WEIGHTS := [2.0, 1.0, 2.0, 4.0, 1.5, 1.5]
 ## corner-cutting marbles wide and slow them a little.
 const RIDGE_CHANCE := 0.3
 const RIDGE_KINDS := ["s_bend", "banked_turn", "corkscrew", "spiral"]
+## A turning curve without ridges still gets a few bumps (1 to FEW_BUMPS_MAX) this often,
+## so long empty curves mix the pack up.
+const FEW_BUMPS_CHANCE := 0.9
+const FEW_BUMPS_MAX := 3
+## In a long row, every LONG_RIDGE_EVERY-th ridge reaches most of the way across the
+## floor (leaving LONG_RIDGE_GAP to the outer wall), pushing some marbles right out wide.
+const LONG_RIDGE_EVERY := 20
+const LONG_RIDGE_GAP := 0.45
 
 
 ## Integrates a centerline from start. Each Callable takes the distance s along the piece.
@@ -138,8 +146,11 @@ static func build(kind: String, rng: RandomNumberGenerator, start: Vector3, head
 	var speed := TrackConst.SPEED_DROP if kind == "drop" else TrackConst.SPEED_CURVE
 	spec.est_time = spec.length / speed
 	spec.add_channel(spec.path, "track")
-	if kind in RIDGE_KINDS and rng.randf() < RIDGE_CHANCE:
-		_add_ridges(spec, curv, rng)
+	if kind in RIDGE_KINDS:
+		if rng.randf() < RIDGE_CHANCE:
+			_add_ridges(spec, curv, rng)
+		elif rng.randf() < FEW_BUMPS_CHANCE:
+			_add_ridges(spec, curv, rng, rng.randi_range(1, FEW_BUMPS_MAX))
 	return spec
 
 
@@ -148,10 +159,13 @@ static func build(kind: String, rng: RandomNumberGenerator, start: Vector3, head
 ## outward and forward, so a marble that hits it is pushed toward the outer side rather
 ## than just bounced back. They stand only a few centimetres proud of the floor, so they
 ## knock marbles about but never stop them.
-static func _add_ridges(spec: PieceSpec, curv: Callable, rng: RandomNumberGenerator) -> void:
+## max_items > 0: only that many bumps, spread along the turn (for otherwise empty curves).
+static func _add_ridges(spec: PieceSpec, curv: Callable, rng: RandomNumberGenerator, max_items := 0) -> void:
 	var path := spec.path
 	var length := path.length()
 	var style := "ridges" if rng.randf() < 0.6 else "bumps"
+	if max_items > 0:
+		style = "bumps"
 	var spacing := rng.randf_range(0.7, 1.3) if style == "ridges" else rng.randf_range(0.55, 0.9)
 	var reach := rng.randf_range(0.5, 0.85)
 	var radius := 0.11 if style == "ridges" else 0.13
@@ -170,6 +184,8 @@ static func _add_ridges(spec: PieceSpec, curv: Callable, rng: RandomNumberGenera
 	# from the wall, staggered.
 	var piece_len := reach / cos(sweep) if style == "ridges" else 0.5
 	var items := []
+	var long_items := []
+	var long_len := (2.0 * hw - LONG_RIDGE_GAP) / cos(sweep)
 	var row := 0
 	s = 1.5
 	while s < length - 1.5:
@@ -190,14 +206,28 @@ static func _add_ridges(spec: PieceSpec, curv: Callable, rng: RandomNumberGenera
 					inset = 0.3
 				center = wall + outward * inset + d * piece_len * 0.5
 			# The shape's long axis is its local Y.
-			items.append(Transform3D(Basis(up, d, up.cross(d)), center))
+			var basis := Basis(up, d, up.cross(d))
+			if max_items <= 0 and row % LONG_RIDGE_EVERY == LONG_RIDGE_EVERY - 1:
+				long_items.append(Transform3D(basis, wall + d * long_len * 0.5))
+			else:
+				items.append(Transform3D(basis, center))
 			row += 1
 		s += spacing
+	if max_items > 0 and items.size() > max_items:
+		# Spread the few bumps evenly along the turn.
+		var few := []
+		for i in max_items:
+			few.append(items[int((float(i) + 0.5) * items.size() / max_items)])
+		items = few
 	if items.is_empty():
 		return
 	spec.parts.append({"type": "ridges", "style": style, "items": items, "radius": radius,
 		"length": piece_len, "color": "ridge"})
 	spec.params["inner_" + style] = items.size()
+	if not long_items.is_empty():
+		spec.parts.append({"type": "ridges", "style": "ridges", "items": long_items, "radius": 0.11,
+			"length": long_len, "color": "ridge"})
+		spec.params["long_ridges"] = long_items.size()
 
 
 ## A plain straight at the base grade, used for the final run-in.

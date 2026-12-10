@@ -30,6 +30,9 @@ var invert_drag := false
 var marble := 0
 ## Sky and light (Daylight.NAMES): 0 = match the player's clock.
 var time_of_day := 0
+## Pack pacing in races (Race.pack_pacing): keeps the marbles bunched and on the target
+## time. Off by default: marbles roll free.
+var pack_pacing := false
 ## Track seed for this run of the game: the launch time as HHMMSS, then whatever seed
 ## the last race used. Not saved, so every launch starts on a new track.
 var session_seed := 1
@@ -50,6 +53,7 @@ func _ready() -> void:
 		invert_drag = bool(cfg.get_value("camera", "invert_drag", invert_drag))
 		marble = clampi(int(cfg.get_value("race", "marble", marble)), 0, 7)
 		time_of_day = clampi(int(cfg.get_value("graphics", "time_of_day", time_of_day)), 0, Daylight.NAMES.size() - 1)
+		pack_pacing = bool(cfg.get_value("race", "pack_pacing", pack_pacing))
 	_apply_window()
 
 
@@ -73,6 +77,8 @@ func set_option(key: String, value: Variant) -> void:
 			marble = clampi(int(value), 0, 7)
 		"time_of_day":
 			time_of_day = clampi(int(value), 0, Daylight.NAMES.size() - 1)
+		"pack_pacing":
+			pack_pacing = bool(value)
 		_:
 			push_warning("Unknown setting: " + key)
 			return
@@ -91,6 +97,7 @@ func save() -> void:
 	cfg.set_value("camera", "invert_drag", invert_drag)
 	cfg.set_value("race", "marble", marble)
 	cfg.set_value("graphics", "time_of_day", time_of_day)
+	cfg.set_value("race", "pack_pacing", pack_pacing)
 	cfg.save(SAVE_PATH)
 
 

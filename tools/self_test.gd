@@ -160,6 +160,24 @@ func _init() -> void:
 							angled = false
 	check(found > 0 and angled, "inner-curve ridges are angled along the track (%d curves with ridges)" % found)
 
+	# Most turning curves have something on the inner side, and long rows have long ridges.
+	var turning := 0
+	var with_bumps := 0
+	var long_rows := 0
+	for sd in range(1, 41):
+		for pc: PieceSpec in TrackGenerator.generate_seed(sd, 5.0).pieces:
+			if not (pc.kind in CurveBuilder.RIDGE_KINDS):
+				continue
+			turning += 1
+			for part in pc.parts:
+				if part.type == "ridges":
+					with_bumps += 1
+					break
+			if pc.params.has("long_ridges"):
+				long_rows += 1
+	check(turning > 0 and float(with_bumps) / turning > 0.85 and long_rows > 0,
+		"turning curves get ridges or bumps (%d of %d), long rows get long ridges (%d)" % [with_bumps, turning, long_rows])
+
 	# Pinball kicks never send a marble back up the board.
 	var kicks_ok := true
 	for style in ["bumpers", "kickers"]:
