@@ -37,6 +37,7 @@ static func build(spec: PieceSpec, index: int, alt_color := false) -> TrackPiece
 					var fl := Flipper.create(part.items[i], float(part.sides[i]), float(part.length), float(part.rest),
 						TrackMaterials.get_material(part.color))
 					fl.name = "Flipper%s" % ("L" if float(part.sides[i]) < 0.0 else "R")
+					fl.piece_index = index
 					piece.add_child(fl)
 			"marker":
 				var m := Marker3D.new()

@@ -167,6 +167,12 @@ replaces them with measured values.
   a constant-grade log spiral), drop through the centre hole into a catch
   chute below and leave in a seeded direction.
 
+## Marble names
+
+`marble_names` on the `Race` node (inspector only for now) renames marbles 1-8 in order:
+the picker, standings, toasts, bets and results all use it, and the title screen reads it
+from `race.tscn`. A blank entry keeps the colour name. `--names=A,B,...` sets it for a run.
+
 ## Marble stats (M6)
 
 **Off by default**: all eight marbles are exactly the same. Tick `use_marble_stats` on
@@ -203,10 +209,12 @@ marble and score the same way, but:
   wide, gentle board with two flippers at the bottom angled down to a centre gap.
 - **A** fires the left flippers and **D** the right ones, in every bay at once. A flip
   knocks any marble on it (yours too) back up the board and across to the other side
-  (`flipper_kick`, 5 m/s). Flips are unlimited for now. A marble nobody flips rolls off
-  the flipper and out through the gap.
-- The camera follows the **leader** (the first marble still racing), easing across when
-  the lead changes. Arrow keys, < >, 1-8 or **Mine** watch a marble of your choice;
+  (`flipper_kick`, 5 m/s, harder toward the tip). The arms are always solid. Flips are
+  unlimited for now. A marble nobody flips rolls off the flipper and out through the gap.
+  Bays your own marble has passed stay still.
+- The camera follows the **leader** (the first marble still racing). A new leader has to
+  hold the lead for `leader_hold` (0.5 s) before the camera moves, and it then glides
+  across over `camera_switch_time` (0.8 s). Arrow keys, < >, 1-8 or **Mine** watch a marble of your choice;
   Space or **Leader** goes back to following the leader.
 - A flipper icon pulses at the top of the screen while the watched marble is within
   `flipper_warning` (3) seconds of a bay.

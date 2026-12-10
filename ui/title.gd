@@ -24,6 +24,7 @@ func _ready() -> void:
 		if _cli.has(key):
 			_play.call_deferred()
 			return
+	Marble.custom_names = Marble.names_in_scene(RACE_SCENE)
 	if _cli.has("time"):
 		GameSettings.time_of_day = clampi(int(_cli.time), 0, Daylight.NAMES.size() - 1)
 	_apply_graphics()

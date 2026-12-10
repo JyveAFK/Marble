@@ -17,6 +17,7 @@ extends Node3D
 ## exit code 1 if a marble didn't finish or there were more than --max_resets=4 resets)
 ## --shot=path.png --shot_at=seconds (screenshot during the race, then quit; with
 ## --shot_results the shot is of the end card instead; without --autostart, of the setup)
+## --names=A,B,... custom marble names (as Race.marble_names; blank keeps the colour)
 ## --timescale=N (run N times faster, for checking long races)
 ## --time=N time of day for this run (Daylight.NAMES: 0 clock, 1 morning, 2 midday,
 ## 3 golden hour, 4 night, 5 black)
@@ -50,15 +51,23 @@ const REPORT_TAIL := 120.0
 ## Marble stats (Marble.STATS: speed, acceleration, weight, bounce). Off: all eight marbles
 ## are exactly the same and the setup page hides the stat pips.
 @export var use_marble_stats := false
+## Your own names for marbles 1-8, in order (inspector only for now; the player can't
+## change them). A blank or missing entry keeps the colour name (Red, Orange...).
+@export var marble_names := PackedStringArray(["", "", "", "", "", "", "", ""])
 
 @export_group("Pinball mode")
 ## Metres along the track between flipper bays (each gap picked by the seed in this range).
 @export var pinball_min_spacing := 60.0
 @export var pinball_max_spacing := 120.0
-## Speed (m/s) a flip gives a marble back up the board.
+## Speed (m/s) a flip gives a marble back up the board (x0.8 near the hinge, x1.1 at the tip).
 @export var flipper_kick := 5.0
 ## How many seconds before the watched marble reaches a flipper bay the flipper icon flashes.
 @export var flipper_warning := 3.0
+## Seconds the camera takes to glide from the old leader to the new one.
+@export var camera_switch_time := 0.8
+## A new leader must hold the lead this long before the camera follows it, so a pack
+## swapping places back and forth doesn't shake the view.
+@export var leader_hold := 0.5
 @export_group("")
 
 @export_group("Betting and seasons (M5)")
@@ -111,6 +120,8 @@ var season_result := {}
 ## Pinball mode: the camera follows whoever is leading until the player picks a marble to
 ## watch (arrow keys, < >, 1-8); Space goes back to following the leader.
 var follow_leader := true
+var _lead_candidate := -1
+var _lead_time := 0.0
 var _autoflip := 0.0
 var _cli := {}
 var _shot_done := false
@@ -150,6 +161,9 @@ func _ready() -> void:
 	if _cli.has("pinball"):
 		config.pinball = true
 	Marble.use_stats = use_marble_stats
+	if _cli.has("names"):
+		marble_names = PackedStringArray(String(_cli.names).split(","))
+	Marble.custom_names = marble_names
 	if _cli.has("standings_all"):
 		for k in ["standings_dots", "standings_player_bar", "standings_mono_gap", "standings_gap_seconds",
 				"standings_animate", "standings_card", "standings_medals"]:
@@ -204,6 +218,7 @@ func start_race() -> void:
 	config.flipper_min = pinball_min_spacing
 	config.flipper_max = pinball_max_spacing
 	Flipper.kick_speed = flipper_kick
+	Flipper.debug_spikes = _cli.has("report")
 	follow_leader = true
 	layout = TrackGenerator.generate(config)
 	if not layout.ok:
@@ -290,17 +305,23 @@ func _physics_process(delta: float) -> void:
 
 
 func _process(delta: float) -> void:
+	cam.switch_time = camera_switch_time
 	if config.pinball and follow_leader and flow != null and state >= State.COUNTDOWN:
 		var lead := leader()
-		if lead >= 0 and lead != watched:
+		if lead != _lead_candidate:
+			_lead_candidate = lead
+			_lead_time = 0.0
+		else:
+			_lead_time += delta
+		if lead >= 0 and lead != watched and (_lead_time >= leader_hold or finish_times.has(watched)):
 			_watch(lead)
 	if config.pinball and _cli.has("autoflip") and state == State.RACING:
 		# Test aid: flip both sides now and then.
 		_autoflip -= delta
 		if _autoflip <= 0.0:
 			_autoflip = 1.3
-			Flipper.fire_side(get_tree(), -1.0)
-			Flipper.fire_side(get_tree(), 1.0)
+			Flipper.fire_side(get_tree(), -1.0, _player_piece())
+			Flipper.fire_side(get_tree(), 1.0, _player_piece())
 	if next_countdown > 0.0:
 		next_countdown -= delta
 		if next_countdown <= 0.0:
@@ -467,6 +488,14 @@ static func print_report(r: Dictionary) -> void:
 		print("  switch %-18s route passes %s" % [s.kind, s.passes])
 
 
+## Track piece the player's marble is on (-1 before the race is built).
+func _player_piece() -> int:
+	if flow == null or marbles.is_empty():
+		return -1
+	var t := flow.tracker_of(marbles[config.player_marble])
+	return t.piece if t != null else -1
+
+
 ## The marble leading the race that hasn't finished yet (-1 if none).
 func leader() -> int:
 	for t in flow.standings(finish_order):
@@ -515,7 +544,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		watch(watched + (-1 if event.shift_pressed else 1))
 	elif config.pinball and (k == KEY_A or k == KEY_D):
 		# Pinball mode: A and D fire the left and right flippers in every bay.
-		Flipper.fire_side(get_tree(), -1.0 if k == KEY_A else 1.0)
+		# Bays the player's marble has already passed stay still.
+		Flipper.fire_side(get_tree(), -1.0 if k == KEY_A else 1.0, _player_piece())
 	elif k == KEY_LEFT or k == KEY_A:
 		watch(watched - 1)
 	elif k == KEY_RIGHT or k == KEY_D:

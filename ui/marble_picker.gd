@@ -14,6 +14,11 @@ const LIFT := 0.12
 const PICK_SCALE := 1.18
 ## Horizontal field of view; the camera backs off so the whole row fits the width.
 const FOV := 38.0
+## Height of the name tags under the marbles.
+const TAG_Y := -0.45
+## Extra room round the row when fitting it in the control (1.0 = touching the edges).
+const FIT_MARGIN := 1.1
+const CAMERA_TILT_DEG := 8.0
 
 var selected := 0
 var selectable := true
@@ -59,12 +64,10 @@ func _ready() -> void:
 	_camera = Camera3D.new()
 	_camera.keep_aspect = Camera3D.KEEP_WIDTH
 	_camera.fov = FOV
-	var half := SPACING * 4.0 + 0.1
-	var dist := half / tan(deg_to_rad(FOV) * 0.5)
-	_camera.position = Vector3(0.0, 0.35, dist)
-	_camera.rotation.x = -atan2(0.45, dist)
 	_camera.current = true
 	_viewport.add_child(_camera)
+	_fit_camera()
+	resized.connect(_fit_camera)
 	var mesh := SphereMesh.new()
 	mesh.radius = TrackConst.MARBLE_RADIUS
 	mesh.height = TrackConst.MARBLE_RADIUS * 2.0
@@ -79,14 +82,36 @@ func _ready() -> void:
 		_viewport.add_child(mi)
 		_marbles.append(mi)
 		var tag := Label3D.new()
-		tag.text = "%d %s" % [i + 1, Marble.NAMES[i]]
+		tag.text = "%d %s" % [i + 1, Marble.name_of(i)]
 		tag.font_size = 30
 		tag.pixel_size = 0.0028
 		tag.outline_size = 8
 		tag.modulate = (Marble.COLORS[i] as Color).lightened(0.35)
-		tag.position = _home(i) + Vector3(0.0, -0.45, 0.0)
+		tag.position = _home(i) + Vector3(0.0, TAG_Y, 0.0)
 		_viewport.add_child(tag)
 		_tags.append(tag)
+
+
+## Backs the camera off far enough that the whole row fits both the width and the height
+## of the control: the picked marble (lifted and scaled up) at the top, the name tags at
+## the bottom. On a short, wide strip the height is what limits it, so the marbles shrink.
+func _fit_camera() -> void:
+	if _camera == null:
+		return
+	var w := maxf(size.x, 1.0)
+	var h := maxf(size.y, 1.0)
+	var r := TrackConst.MARBLE_RADIUS
+	var half_w := SPACING * 3.5 + r * PICK_SCALE + 0.1
+	var top := LIFT + 0.02 + r * PICK_SCALE
+	var bottom := TAG_Y - 0.1
+	var half_h := (top - bottom) * 0.5 * FIT_MARGIN
+	var tan_h := tan(deg_to_rad(FOV) * 0.5)
+	var tan_v := tan_h * h / w
+	var dist := maxf(half_w / tan_h, half_h / tan_v)
+	var mid := (top + bottom) * 0.5
+	var tilt := deg_to_rad(CAMERA_TILT_DEG)
+	_camera.position = Vector3(0.0, mid + dist * tan(tilt), dist)
+	_camera.rotation.x = -tilt
 
 
 func _home(i: int) -> Vector3:

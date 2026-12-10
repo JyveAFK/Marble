@@ -162,7 +162,9 @@ static func _cap(path: TrackPath, i: int, prof: PackedVector2Array, n: Vector3,
 		indices.append(base + k)
 
 
-## Funnel bowl: flat outer ring, cone down to the hole, rim wall with a gap for the chute.
+## Funnel bowl: gently inclined outer ring, cone down to the hole, rim wall. Older specs
+## (no "mouth_y") have the bowl level with the chute and a gap in the wall for it; newer
+## ones sit below the chute's end, so the wall runs all the way round, just under it.
 static func funnel(part: Dictionary) -> Dictionary:
 	var c: Vector3 = part.center
 	var rim: float = part.rim_radius
@@ -170,6 +172,8 @@ static func funnel(part: Dictionary) -> Dictionary:
 	var rh: float = part.hole_radius
 	var k: float = part.slope
 	var y0: float = part.rim_y
+	var ring_k: float = float(part.get("ring_slope", 0.0))
+	var dropped := part.has("mouth_y")
 	var ft := TrackConst.FLOOR_THICKNESS
 	var segs := 64
 	var radii := PackedFloat32Array()
@@ -180,7 +184,8 @@ static func funnel(part: Dictionary) -> Dictionary:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var faces := PackedVector3Array()
-	var floor_y := func(r: float) -> float: return y0 - k * maxf(rp - r, 0.0)
+	var floor_y := func(r: float) -> float:
+		return y0 - k * maxf(rp - r, 0.0) + ring_k * maxf(r - rp, 0.0)
 	for s in segs:
 		var a0 := TAU * float(s) / float(segs)
 		var a1 := TAU * float(s + 1) / float(segs)
@@ -193,7 +198,7 @@ static func funnel(part: Dictionary) -> Dictionary:
 			var yb: float = floor_y.call(rb)
 			var q := [c + d0 * ra + Vector3.UP * (ya - c.y), c + d1 * ra + Vector3.UP * (ya - c.y),
 				c + d0 * rb + Vector3.UP * (yb - c.y), c + d1 * rb + Vector3.UP * (yb - c.y)]
-			var slope_n := Vector3(-k if rb <= rp else 0.0, 1.0, 0.0).normalized()
+			var slope_n := Vector3(-k if rb <= rp else -ring_k, 1.0, 0.0).normalized()
 			var n0 := (d0 * slope_n.x + Vector3.UP * slope_n.y).normalized()
 			var n1 := (d1 * slope_n.x + Vector3.UP * slope_n.y).normalized()
 			_quad(st, q[0], q[1], q[2], q[3], n0, n1, n0, n1)
@@ -208,14 +213,16 @@ static func funnel(part: Dictionary) -> Dictionary:
 				var e1 := q[1] as Vector3
 				_quad(st, e0, e0 + down, e1, e1 + down, -d0, -d0, -d1, -d1)
 				faces.append_array([e0, e1, e0 + down, e1, e1 + down, e0 + down])
-	# Rim wall from the gap's end round to its start, cut exactly at the gap so it meets
-	# the entry chute's walls with no opening.
-	var h := TrackConst.WALL_HEIGHT
+	var lo := y0 - ft
+	var top: float = floor_y.call(rim) + TrackConst.WALL_HEIGHT
 	var a_start: float = part.gap_to
 	var a_end: float = float(part.gap_from) + TAU
 	a_end = a_start + wrapf(a_end - a_start, 0.0, TAU)
+	if dropped:
+		# Full circle, topped just under the chute floor where the chute passes over it.
+		top = minf(top, float(part.mouth_y) - ft)
+		a_end = a_start + TAU
 	var wsegs := maxi(8, ceili((a_end - a_start) / (TAU / float(segs))))
-	var lo := y0 - ft
 	var ring_pt := func(a: float, r: float, y: float) -> Vector3:
 		return Vector3(c.x + cos(a) * r, y, c.z + sin(a) * r)
 	for s in wsegs:
@@ -226,24 +233,25 @@ static func funnel(part: Dictionary) -> Dictionary:
 			var r: float = rim + off
 			var p00: Vector3 = ring_pt.call(a0, r, lo)
 			var p01: Vector3 = ring_pt.call(a1, r, lo)
-			var p10: Vector3 = ring_pt.call(a0, r, y0 + h)
-			var p11: Vector3 = ring_pt.call(a1, r, y0 + h)
+			var p10: Vector3 = ring_pt.call(a0, r, top)
+			var p11: Vector3 = ring_pt.call(a1, r, top)
 			var nn := -d0 if off == 0.0 else d0
 			_quad(st, p00, p01, p10, p11, nn, nn, nn, nn)
 			faces.append_array([p00, p10, p01, p01, p10, p11])
-		var t0: Vector3 = ring_pt.call(a0, rim, y0 + h)
-		var t1: Vector3 = ring_pt.call(a1, rim, y0 + h)
-		var t2: Vector3 = ring_pt.call(a0, rim + TrackConst.WALL_THICKNESS, y0 + h)
-		var t3: Vector3 = ring_pt.call(a1, rim + TrackConst.WALL_THICKNESS, y0 + h)
+		var t0: Vector3 = ring_pt.call(a0, rim, top)
+		var t1: Vector3 = ring_pt.call(a1, rim, top)
+		var t2: Vector3 = ring_pt.call(a0, rim + TrackConst.WALL_THICKNESS, top)
+		var t3: Vector3 = ring_pt.call(a1, rim + TrackConst.WALL_THICKNESS, top)
 		_quad(st, t0, t1, t2, t3, Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP)
-	# Close both wall ends.
-	for a in [a_start, a_end]:
-		var tn := Vector3(-sin(a), 0, cos(a))
-		var q0: Vector3 = ring_pt.call(a, rim, lo)
-		var q1: Vector3 = ring_pt.call(a, rim + TrackConst.WALL_THICKNESS, lo)
-		var q2: Vector3 = ring_pt.call(a, rim, y0 + h)
-		var q3: Vector3 = ring_pt.call(a, rim + TrackConst.WALL_THICKNESS, y0 + h)
-		_quad(st, q0, q1, q2, q3, tn, tn, tn, tn)
+	if not dropped:
+		# Close both wall ends.
+		for a in [a_start, a_end]:
+			var tn := Vector3(-sin(a), 0, cos(a))
+			var q0: Vector3 = ring_pt.call(a, rim, lo)
+			var q1: Vector3 = ring_pt.call(a, rim + TrackConst.WALL_THICKNESS, lo)
+			var q2: Vector3 = ring_pt.call(a, rim, top)
+			var q3: Vector3 = ring_pt.call(a, rim + TrackConst.WALL_THICKNESS, top)
+			_quad(st, q0, q1, q2, q3, tn, tn, tn, tn)
 	st.index()
 	return {"mesh": st.commit(), "faces": faces}
 

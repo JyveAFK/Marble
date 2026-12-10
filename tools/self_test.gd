@@ -50,6 +50,13 @@ func _init() -> void:
 				if part.type == "funnel" and absf(part.rim_y - part.center.y) > 1e-3:
 					bowl_ok = false
 	check(bowl_ok, "funnel bowls sit at their entry chute's height after placement")
+	var drop_ok := true
+	for kind: String in ["funnel", "dish"]:
+		for part in ObstacleBuilder.build(kind, RandomNumberGenerator.new()).parts:
+			if part.type == "funnel":
+				drop_ok = drop_ok and absf(float(part.mouth_y) - float(part.rim_y) - ObstacleBuilder.FUNNEL_DROP) < 1e-3 \
+					and float(part.ring_slope) > 0.0
+	check(drop_ok, "funnel bowls sit FUNNEL_DROP below the chute's end, with an inclined outer ring")
 
 	# The hole's edge is closed: a band of triangles at the hole radius joins the bowl's
 	# top to its underside.
@@ -319,6 +326,13 @@ func _init() -> void:
 		flip_ok = flip_ok and kd.dot(down_board) < -0.8 and kd.dot(across) > 0.1
 	check(flip_ok, "a flipper bay has a left and a right flipper that kick back up the board and across")
 	bay_piece.free()
+
+	# Custom marble names: a blank entry keeps the colour name.
+	Marble.custom_names = PackedStringArray(["Zippy", "", "  "])
+	var names_ok := Marble.name_of(0) == "Zippy" and Marble.name_of(1) == "Orange" \
+		and Marble.name_of(2) == "Yellow" and Marble.name_of(7) == "Pink"
+	Marble.custom_names = PackedStringArray()
+	check(names_ok, "custom marble names override the colour names; blank entries keep them")
 
 	# Race-place rules cover all eight places.
 	var stats_ok := Marble.STATS.size() == 8
