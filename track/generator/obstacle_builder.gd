@@ -278,7 +278,9 @@ static func _pinball(rng: RandomNumberGenerator) -> PieceSpec:
 ## pair of flippers at the bottom, angled down toward a centre gap like a pinball table.
 ## A and D fire every bay's left and right flippers (Flipper), knocking marbles back up.
 ## A marble nobody flips rolls off a flipper and out through the gap.
-const FLIPPER_GAP := 0.5
+## Half the opening between the flipper tips (centre to tip). Wide enough for two marbles
+## side by side to drop through between the solid arms, so they can't jam there.
+const FLIPPER_GAP := 0.7
 const FLIPPER_REST_DEG := 28.0
 
 

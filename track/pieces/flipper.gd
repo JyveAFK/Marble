@@ -40,6 +40,8 @@ const MAX_LIFT_SPEED := 1.0
 
 ## Speed (m/s) a flip gives a marble back up the board (Race.flipper_kick sets it).
 static var kick_speed := 5.0
+## Prints when a marble near an arm is going far over the speed cap (Race --report).
+static var debug_spikes := false
 
 ## -1 = left side of the track (A), +1 = right (D).
 var side := -1.0
@@ -207,6 +209,9 @@ func _cap_speeds() -> void:
 		if rb == null:
 			continue
 		var v := rb.linear_velocity
+		if debug_spikes and v.length() > cap * 1.5:
+			print("flipper spike %s %.1f m/s (swinging %s, hold %.2f, angle %.2f, passing %s)" % [rb.name, v.length(),
+				_swinging_up, _hold, _angle, _passing.has(rb.get_instance_id())])
 		var rise := v.dot(up)
 		if rise > MAX_LIFT_SPEED:
 			v -= up * (rise - MAX_LIFT_SPEED)

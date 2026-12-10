@@ -218,6 +218,7 @@ func start_race() -> void:
 	config.flipper_min = pinball_min_spacing
 	config.flipper_max = pinball_max_spacing
 	Flipper.kick_speed = flipper_kick
+	Flipper.debug_spikes = _cli.has("report")
 	follow_leader = true
 	layout = TrackGenerator.generate(config)
 	if not layout.ok:
