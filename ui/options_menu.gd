@@ -42,6 +42,7 @@ func _ready() -> void:
 		var mute := CheckBox.new()
 		mute.text = "Mute"
 		mute.button_pressed = AudioSettings.is_muted(bus)
+		UiStyle.style_check(mute)
 		mute.toggled.connect(func(on: bool) -> void: AudioSettings.set_muted(bus, on))
 		grid.add_child(mute)
 
@@ -122,6 +123,7 @@ func _slider(lo: float, hi: float, step: float, value: float) -> HSlider:
 func _check(on: bool, key: String) -> CheckBox:
 	var c := CheckBox.new()
 	c.button_pressed = on
+	UiStyle.style_check(c)
 	c.toggled.connect(func(v: bool) -> void: GameSettings.set_option(key, v))
 	return c
 

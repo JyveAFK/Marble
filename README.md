@@ -193,6 +193,25 @@ rules, so races stay chaotic:
 | 7 | Purple | 3 | 3 | 3 | 3 |
 | 8 | Pink | 5 | 3 | 2 | 2 |
 
+## Pinball mode
+
+Pick **Mode: Pinball** on the setup page (or run with `--pinball`). You still pick a
+marble and score the same way, but:
+
+- The track gets **flipper bays** every 60-120 m (each gap picked by the seed;
+  `pinball_min_spacing` / `pinball_max_spacing` on the `Race` node). A bay is a short,
+  wide, gentle board with two flippers at the bottom angled down to a centre gap.
+- **A** fires the left flippers and **D** the right ones, in every bay at once. A flip
+  knocks any marble on it (yours too) back up the board and across to the other side
+  (`flipper_kick`, 6 m/s). Flips are unlimited for now. A marble nobody flips rolls off
+  the flipper and out through the gap.
+- The camera follows the **leader** (the first marble still racing), easing across when
+  the lead changes. Arrow keys, < >, 1-8 or **Mine** watch a marble of your choice;
+  Space or **Leader** goes back to following the leader.
+- A flipper icon pulses at the top of the screen while the watched marble is within
+  `flipper_warning` (3) seconds of a bay.
+- No betting in this mode. `--autoflip` flips both sides every 1.3 s (for testing).
+
 ## Betting and seasons (M5)
 
 Both are **off by default**: tick them on the `Race` node in `race/race.tscn`

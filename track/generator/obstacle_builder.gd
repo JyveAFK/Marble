@@ -58,6 +58,8 @@ static func build(kind: String, rng: RandomNumberGenerator) -> PieceSpec:
 				spec = _pinball(rng)
 			"chokepoint":
 				spec = _chokepoint(rng)
+			"flipper_bay":
+				spec = _flipper_bay(rng)
 			_:
 				push_error("Unknown obstacle %s" % kind)
 				return null
@@ -267,6 +269,47 @@ static func _pinball(rng: RandomNumberGenerator) -> PieceSpec:
 	spec.est_time = spec.length / TrackConst.SPEED_BOARD
 	spec.camera_hint = "overhead"
 	spec.params = {"style": style, "half_width": bh, "board_len": lb, "kickers": items.size()}
+	return spec
+
+
+# --- Flipper bay (Pinball mode) -----------------------------------------------------------
+
+## Pinball mode only (never picked for classic races): a short, wide, gentle board with a
+## pair of flippers at the bottom, angled down toward a centre gap like a pinball table.
+## A and D fire every bay's left and right flippers (Flipper), knocking marbles back up.
+## A marble nobody flips rolls off a flipper and out through the gap.
+const FLIPPER_GAP := 0.5
+const FLIPPER_REST_DEG := 28.0
+
+
+static func _flipper_bay(rng: RandomNumberGenerator) -> PieceSpec:
+	var base := TrackConst.base_grade()
+	var bh := rng.randf_range(1.9, 2.2)
+	var lb := rng.randf_range(11.0, 14.0)
+	var g_board := deg_to_rad(rng.randf_range(8.0, 10.0))
+	var total := 12.0 + lb
+	var spec := PieceSpec.new()
+	spec.path = _straight(Vector3.ZERO, 0.0, total, piecewise([[4.5, base], [lb + 3.0, g_board], [4.5, base]], 3.0),
+		piecewise([[4.5, HW], [lb + 3.0, bh], [4.5, HW]], 3.0))
+	spec.add_channel(spec.path, "flipper_bay")
+	# Pivots near each wall at the bottom of the board; each arm reaches in and down so the
+	# tips leave FLIPPER_GAP either side of the centre.
+	var s_pivot := 6.0 + lb - 0.4
+	var rest := deg_to_rad(FLIPPER_REST_DEG)
+	var reach := bh - 0.2 - FLIPPER_GAP
+	var arm := reach / cos(rest)
+	var items := []
+	var sides := []
+	for side: float in [-1.0, 1.0]:
+		var frame := spec.path.xform_at(s_pivot - arm * sin(rest))
+		items.append(frame.translated_local(Vector3(0, 0, side * (bh - 0.2))))
+		sides.append(side)
+	spec.parts.append({"type": "flippers", "items": items, "sides": sides, "length": arm,
+		"rest": rest, "color": "flipper"})
+	spec.finish_local(0.0)
+	spec.est_time = spec.length / TrackConst.SPEED_BOARD
+	spec.camera_hint = "overhead"
+	spec.params = {"half_width": bh, "board_len": lb, "flipper_len": arm}
 	return spec
 
 

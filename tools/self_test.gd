@@ -283,6 +283,43 @@ func _init() -> void:
 	check(not season_end.is_empty() and int(season_end.champion) == 4 and int(season_end.bonus) == Betting.SEASON_BONUS
 		and Betting.season_race == 0, "a season ends after its races with the top-points marble as champion")
 
+	# Pinball mode: flipper bays every 60-120 m, tracks still valid; classic tracks have none.
+	var bays_ok := true
+	for sd in range(1, 11):
+		var pl := TrackGenerator.generate_pinball(sd, 3.0, 60.0, 120.0)
+		var errs := TrackValidator.validate(pl)
+		var last_end := 0.0
+		var nbays := 0
+		for pc: PieceSpec in pl.pieces:
+			if pc.kind == "flipper_bay":
+				var gap := pc.start_progress - last_end
+				if gap < 60.0 - 0.01 or gap > 120.0 + 80.0:
+					bays_ok = false
+					print("    seed %d bay gap %.0f m" % [sd, gap])
+				last_end = pc.start_progress + pc.length
+				nbays += 1
+		if not pl.ok or not errs.is_empty() or nbays < 2:
+			bays_ok = false
+			print("    seed %d: ok %s, %d bays, %s" % [sd, pl.ok, nbays, errs])
+		for pc: PieceSpec in TrackGenerator.generate_seed(sd, 3.0).pieces:
+			if pc.kind == "flipper_bay":
+				bays_ok = false
+	check(bays_ok, "pinball tracks get flipper bays 60-120 m apart and validate; race tracks get none")
+	var bay := ObstacleBuilder.build("flipper_bay", rng)
+	var bay_piece := PieceBuilder.build(bay, 0)
+	var flips: Array[Flipper] = []
+	for c in bay_piece.get_children():
+		if c is Flipper:
+			flips.append(c)
+	var flip_ok := flips.size() == 2
+	for fl in flips:
+		var kd := fl.kick_direction()
+		var down_board := fl.transform.basis.x.normalized()
+		var across := fl.transform.basis.z.normalized() * -fl.side
+		flip_ok = flip_ok and kd.dot(down_board) < -0.8 and kd.dot(across) > 0.1
+	check(flip_ok, "a flipper bay has a left and a right flipper that kick back up the board and across")
+	bay_piece.free()
+
 	# Race-place rules cover all eight places.
 	var stats_ok := Marble.STATS.size() == 8
 	for row: Array in Marble.STATS:

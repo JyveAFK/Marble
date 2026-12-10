@@ -3,7 +3,7 @@ extends Node3D
 ## through the track or ride its centerline.
 ##
 ## Command line (after --): --seed=N --length=M --view=overview|ride:<metres>|piece:<kind>
-## --screenshot=path.png (saves one frame then quits).
+## --screenshot=path.png (saves one frame then quits). --pinball=1: a Pinball mode track.
 
 const LENGTHS := [1.0, 3.0, 5.0, 10.0]
 
@@ -38,6 +38,9 @@ func _ready() -> void:
 		config.track_seed = RaceConfig.seed_from_text(_cli.seed)
 	if _cli.has("length"):
 		config.length_minutes = float(_cli.length)
+	if _cli.has("pinball"):
+		# Pinball mode track (with flipper bays), e.g. --pinball=1 --view=piece:flipper_bay
+		config.pinball = true
 	_make_world()
 	_make_ui()
 	regenerate()
