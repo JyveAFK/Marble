@@ -169,6 +169,19 @@ replaces them with measured values.
   a constant-grade log spiral), drop through the centre hole into a catch
   chute below and leave in a seeded direction.
 
+## Start grid and field size
+
+- `random_start_lanes` on the `Race` node (on by default): untick it and marble 1 always
+  starts in slot 1, marble 2 in slot 2 and so on (`--fixed_lanes`).
+- The setup page's **Marbles** option races the full field or half of it: 8 or 4
+  (always marbles 1-4; the others fade in the picker and bet list). `--half`.
+- `marble_count` on the `Race` node (testing, 2-32, `--marbles=N`): above 8 the start
+  gate gets another row of 8 slots per 8 marbles, marbles 9+ get generated looks
+  (darker / lighter / shifted colours with a different pattern and finish mix), the
+  standings and results show the top 7 plus your marble, only the 8 marbles nearest the
+  camera get shadows, and impact sounds are capped at 24 a second. Places past 8 score 0.
+  The picker still offers marbles 1-8.
+
 ## Marble names
 
 `marble_names` on the `Race` node (inspector only for now) renames marbles 1-8 in order:

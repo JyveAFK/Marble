@@ -36,6 +36,9 @@ const LOADING_IMAGE := "res://LuvDGodot.png"
 @export_group("")
 
 const ROW_H := 26.0
+## Big fields (more than COMPACT_ROWS + 1 marbles): the standings and the results list
+## show the top COMPACT_ROWS plus your marble.
+const COMPACT_ROWS := 7
 const STANDINGS_W := 244.0
 const MEDALS := [Color("ffd23f"), Color("d5dde6"), Color("e0955a")]
 
@@ -66,6 +69,8 @@ var _bet_kind: OptionButton
 var _coins_label: Label
 var _bet_label: Label
 var _mode_opt: OptionButton
+## Setup "Marbles": full field or half (marbles 1-4 of 8).
+var _field_opt: OptionButton
 ## Pinball mode: flipper icon that pulses as the watched marble nears a flipper bay.
 var _flip_icon: Control
 var _flip_time := 0.0
@@ -220,6 +225,12 @@ func _make_setup() -> void:
 	_mode_opt.add_theme_font_size_override("font_size", 20)
 	_mode_opt.item_selected.connect(func(_i: int) -> void: _update_bet_row())
 	grid.add_child(_mode_opt)
+	grid.add_child(UiStyle.label("Marbles", 20, UiStyle.INK_DIM))
+	_field_opt = _small_option(["8", "4"])
+	_field_opt.custom_minimum_size = Vector2(0, 44)
+	_field_opt.add_theme_font_size_override("font_size", 20)
+	_field_opt.item_selected.connect(func(_i: int) -> void: _update_field())
+	grid.add_child(_field_opt)
 	# M5 betting (only when the Race node's betting_enabled is on).
 	var bet_l := UiStyle.label("Bet", 20, UiStyle.INK_DIM)
 	grid.add_child(bet_l)
@@ -341,6 +352,12 @@ func show_setup() -> void:
 	_pick(c.player_marble)
 	_stats_row.visible = race.use_marble_stats
 	_mode_opt.select(1 if c.pinball else 0)
+	var full := race.field_size(false)
+	var half := race.field_size(true)
+	_field_opt.set_item_text(0, "%d marbles" % full)
+	_field_opt.set_item_text(1, "%d marbles (1-%d)" % [half, half])
+	_field_opt.select(1 if c.half_field else 0)
+	_update_field()
 	_update_bet_row()
 	_bet_kind.visible = race.top3_bets_enabled
 	if race.betting_enabled:
@@ -349,6 +366,18 @@ func show_setup() -> void:
 		_bet_kind.select(1 if race.bet_top3 else 0)
 		_coins_label.text = "Coins %d" % Betting.coins
 	_setup.visible = true
+
+
+## Marbles option: fades the marbles not racing in the picker and the bet list.
+func _update_field() -> void:
+	var n := race.field_size(_field_opt.selected == 1)
+	_picker.set_available(n)
+	if _picked >= _picker.available:
+		_pick(_picker.selected)
+	for k in _bet_marble.item_count:
+		_bet_marble.set_item_disabled(k, k >= n)
+	if _bet_marble.selected >= n:
+		_bet_marble.select(_picked)
 
 
 ## The bet row shows only when betting is on, and never in Pinball mode.
@@ -363,6 +392,7 @@ func _on_start() -> void:
 	c.length_minutes = LENGTHS[_length_opt.selected]
 	c.player_marble = _picked
 	c.pinball = _mode_opt.selected == 1
+	c.half_field = _field_opt.selected == 1
 	race.bet_marble = _bet_marble.selected
 	race.bet_choice = _bet_stake.selected
 	race.bet_top3 = _bet_kind.selected == 1
@@ -395,8 +425,6 @@ func _make_race_ui() -> void:
 	col.add_child(_bet_info)
 	_mono = SystemFont.new()
 	_mono.font_names = PackedStringArray(["DejaVu Sans Mono", "Consolas", "Menlo", "Courier New", "monospace"])
-	for i in 8:
-		_rows[i] = _make_row(i)
 	_clock = _label(34)
 	_clock.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	_clock.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -458,7 +486,7 @@ func _make_row(i: int) -> Dictionary:
 	dot.custom_minimum_size = Vector2(15, 15)
 	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Marble.COLORS[i]
+	sb.bg_color = Marble.color_of(i)
 	dot.add_theme_stylebox_override("panel", sb)
 	h.add_child(dot)
 	var nl := _label(16)
@@ -489,8 +517,16 @@ func show_race() -> void:
 		if b is Button and (b as Button).text == "Leader":
 			b.visible = race.config.pinball
 	_leader_trail.clear()
+	# One row per marble in this race (made on first use), the rest hidden.
+	var racing := {}
+	for m: Marble in race.marbles:
+		racing[m.index] = true
+		if not _rows.has(m.index):
+			_rows[m.index] = _make_row(m.index)
 	for i: int in _rows:
 		_rows[i].y = -1.0
+		(_rows[i].root as Control).visible = racing.has(i)
+	_standings.custom_minimum_size = Vector2(STANDINGS_W, ROW_H * float(mini(race.marbles.size(), COMPACT_ROWS + 1)))
 	_refresh_standings()
 
 
@@ -604,11 +640,23 @@ func _refresh_standings() -> void:
 		_leader_trail.append(Vector2(race.race_time, leader))
 	var first_time: float = race.finish_times.get(race.finish_order[0], 0.0) if not race.finish_order.is_empty() else 0.0
 	var place := 0
+	var compact := order.size() > COMPACT_ROWS + 1
 	for t in order:
 		place += 1
 		var m: Marble = t.marble
+		if not _rows.has(m.index):
+			continue
 		var r: Dictionary = _rows[m.index]
 		var mine: bool = m.index == race.config.player_marble
+		# Compact list: top COMPACT_ROWS, then your marble in the last row.
+		var slot := place - 1
+		if compact and place > COMPACT_ROWS:
+			(r.root as Control).visible = mine
+			if not mine:
+				continue
+			slot = COMPACT_ROWS
+		else:
+			(r.root as Control).visible = true
 		var watched: bool = m.index == race.watched
 		var nl: Label = r.name
 		var pl: Label = r.place
@@ -643,7 +691,7 @@ func _refresh_standings() -> void:
 		else:
 			gap.remove_theme_font_override("font")
 			gap.add_theme_font_size_override("font_size", 16)
-		_place_row(r, (place - 1) * ROW_H)
+		_place_row(r, slot * ROW_H)
 	_bet_info.visible = race.betting_enabled
 	if race.betting_enabled:
 		var b: Dictionary = race.bet
@@ -835,7 +883,14 @@ func show_results(rows: Array) -> void:
 		child.queue_free()
 	for h: String in ["", "", "Marble", "Time", "Points", "Passed"]:
 		_results_grid.add_child(UiStyle.label(h, 13, UiStyle.INK_DIM))
-	for r: Dictionary in rows:
+	var shown: Array = rows
+	if rows.size() > COMPACT_ROWS + 1:
+		shown = rows.slice(0, COMPACT_ROWS)
+		if not mine.is_empty() and int(mine.place) > COMPACT_ROWS:
+			shown.append(mine)
+		elif rows.size() > COMPACT_ROWS:
+			shown.append(rows[COMPACT_ROWS])
+	for r: Dictionary in shown:
 		var col := UiStyle.ACCENT if r.player else UiStyle.INK
 		_results_grid.add_child(UiStyle.label(_ordinal(r.place), 16, col))
 		var sw := _swatch(r.color, 14)

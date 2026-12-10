@@ -5,13 +5,23 @@ extends Resource
 @export var track_seed := 1
 ## Target race length in minutes: about 1, 3, 5 or 10.
 @export var length_minutes := 3.0
-## Index (0-7) of the marble the player picked.
+## Index of the marble the player picked (0 = marble 1).
 @export var player_marble := 0
+## Marbles in the race: marbles 1..marble_count race (Race.marble_count, halved by the
+## setup page's "Marbles" option).
+@export var marble_count := 8
+## Setup page "Marbles" option: race half the field (marbles 1-4 of 8).
+@export var half_field := false
 ## Pinball mode: flipper bays (ObstacleBuilder "flipper_bay") come up every
 ## flipper_min..flipper_max metres along the track (picked per bay by the seed).
 @export var pinball := false
 @export var flipper_min := 60.0
 @export var flipper_max := 120.0
+
+
+## Rows of 8 slots the start gate needs for marble_count marbles.
+func start_rows() -> int:
+	return maxi(1, ceili(float(marble_count) / float(ObstacleBuilder.START_LANES)))
 
 
 static func make(p_seed: int, p_minutes: float, p_marble := 0) -> RaceConfig:
