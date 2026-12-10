@@ -199,8 +199,11 @@ func _init() -> void:
 	var coarse_ok := true
 	var scan_rng := RandomNumberGenerator.new()
 	scan_rng.seed = 7
-	for kind: String in ["funnel", "dish"]:
-		var fspec := ObstacleBuilder.build(kind, RandomNumberGenerator.new())
+	for build_i in 16:
+		var kind: String = "funnel" if build_i % 2 == 0 else "dish"
+		var build_rng := RandomNumberGenerator.new()
+		build_rng.seed = 100 + build_i
+		var fspec := ObstacleBuilder.build(kind, build_rng)
 		for part in fspec.parts:
 			if part.type == "funnel":
 				light = light and ChannelMesh.funnel(part).faces.size() / 3 < 1500
@@ -210,7 +213,7 @@ func _init() -> void:
 					Vector3(scan_rng.randf_range(-0.4, 0.4), 0.1, scan_rng.randf_range(-0.4, 0.4))
 			var full := TrackFlow._scan(fpath, at, 0, fpath.size() - 1)
 			var quick := TrackFlow._scan_coarse(fpath, at, scan_rng.randi_range(0, fpath.size() - 1))
-			if quick.y > full.y + 0.01:
+			if quick.y > full.y + 1e-6:
 				coarse_ok = false
 	check(light, "funnel collision meshes stay under 1500 triangles")
 	check(coarse_ok, "coarse funnel search finds the nearest path sample")
