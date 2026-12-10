@@ -149,6 +149,7 @@ var _phys_ticks := 0
 ## --report: peak physics frame (ms) per track piece, keyed by the piece holding the most
 ## marbles that tick: {piece index: [peak ms, total ms, ticks]}.
 var _phys_by_piece := {}
+var _last_tick_us := 0
 var _lead_candidate := -1
 var _lead_time := 0.0
 var _autoflip := 0.0
@@ -260,6 +261,7 @@ func start_race() -> void:
 	_phys_ms = 0.0
 	_phys_ticks = 0
 	_phys_by_piece.clear()
+	_last_tick_us = 0
 	end_time = -1.0
 	next_countdown = -1.0
 	bet_result = {}
@@ -336,10 +338,15 @@ func _spawn_marbles() -> void:
 
 func _physics_process(delta: float) -> void:
 	if report_mode and state == State.RACING:
-		var ms := Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
-		_phys_ms += ms
+		_phys_ms += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
 		_phys_ticks += 1
-		_note_piece_physics(ms)
+		# Peaks per piece use wall-clock time between ticks (in a --report run each frame
+		# is one tick, so this is the whole tick: physics step plus scripts). The
+		# Performance monitor is only refreshed now and then, too coarse for spikes.
+		var now := Time.get_ticks_usec()
+		if _last_tick_us > 0:
+			_note_piece_physics(float(now - _last_tick_us) / 1000.0)
+		_last_tick_us = now
 	match state:
 		State.COUNTDOWN:
 			flow.update(delta, false)
@@ -670,7 +677,7 @@ func _note_piece_physics(ms: float) -> void:
 	_phys_by_piece[pack] = e
 
 
-## The 6 pieces with the highest peak physics frame: [{"piece", "kind", "peak", "avg"}].
+## The 6 pieces with the highest peak tick time, plus funnels: [{"piece", "kind", "peak", "avg"}].
 func _piece_physics_rows() -> Array:
 	var rows := []
 	for k: int in _phys_by_piece:
@@ -678,7 +685,12 @@ func _piece_physics_rows() -> Array:
 		rows.append({"piece": k, "kind": builder.pieces[k].kind, "peak": float(e[0]),
 			"avg": float(e[1]) / maxf(float(e[2]), 1.0)})
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.peak > b.peak)
-	return rows.slice(0, 6)
+	# The top 6, plus any funnel or dish (the pieces this report is mostly for).
+	var out := rows.slice(0, 6)
+	for row: Dictionary in rows.slice(6):
+		if row.kind == "funnel" or row.kind == "dish":
+			out.append(row)
+	return out
 
 
 func _switch_report() -> Array:
@@ -701,7 +713,7 @@ static func print_report(r: Dictionary) -> void:
 	for row: Dictionary in r.get("colours", []):
 		print("  colour %-7s %3d pts" % [Marble.NAMES[int(row.colour)], int(row.points)])
 	for row: Dictionary in r.get("physics_pieces", []):
-		print("  physics peak %6.2f ms  avg %5.2f ms  piece %3d %s" % [row.peak, row.avg, row.piece, row.kind])
+		print("  tick peak %6.2f ms  avg %5.2f ms  piece %3d %s" % [row.peak, row.avg, row.piece, row.kind])
 	for k in r.speeds:
 		var v: Array = r.speeds[k]
 		print("  speed %-18s %.2f m/s (nominal %.2f)" % [k, v[0] / maxf(v[1], 0.001), TrackFlow.nominal_speed(k)])

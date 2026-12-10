@@ -78,7 +78,7 @@ jobs:
           for seed in 1 2 3 4; do
             for heavy in "--heavy_funnel" ""; do
               echo "=== seed $seed ${heavy:-light funnel}"
-              ./godot --headless --fixed-fps 60 --path . res://race/race.tscn -- --seed=$seed --length=3 --autostart --report --marbles=32 --colours_count --max_resets=60 $heavy 2>&1 | tee race.log
+              ./godot --headless --fixed-fps 60 --path . res://race/race.tscn -- --seed=$seed --length=5 --autostart --report --marbles=32 --colours_count --max_resets=60 $heavy 2>&1 | tee race.log
               if grep -E "SCRIPT ERROR|GDScript::reload" race.log; then exit 1; fi
             done
           done

@@ -221,7 +221,8 @@ static func funnel(part: Dictionary) -> Dictionary:
 				faces.append_array([e0, e1, e0 + down, e1, e1 + down, e0 + down])
 		# Collision: the cone and the ring are straight in r, so a few wide bands give the
 		# same surface as the drawn rings with far fewer triangles (a pack of marbles in
-		# the bowl touches fewer of them). Top surface only: it collides from both sides.
+		# the bowl touches fewer of them). The underside is kept too, so a marble that
+		# lands hard can't tunnel through a single layer.
 		var cr := PackedFloat32Array([rh, lerpf(rh, rp, 0.5), rp, rim]) if light_funnel_collision \
 				else PackedFloat32Array()
 		for i in maxi(0, cr.size() - 1):
@@ -232,6 +233,8 @@ static func funnel(part: Dictionary) -> Dictionary:
 			var b0p := Vector3(c.x, yb, c.z) + d0 * cr[i + 1]
 			var b1p := Vector3(c.x, yb, c.z) + d1 * cr[i + 1]
 			faces.append_array([a0p, b0p, a1p, a1p, b0p, b1p])
+			var dn := Vector3.DOWN * ft
+			faces.append_array([a0p + dn, a1p + dn, b0p + dn, a1p + dn, b1p + dn, b0p + dn])
 	var lo := y0 - ft
 	var top: float = floor_y.call(rim) + TrackConst.WALL_HEIGHT
 	var a_start: float = part.gap_to

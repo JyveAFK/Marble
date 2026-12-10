@@ -203,7 +203,7 @@ func _init() -> void:
 		var fspec := ObstacleBuilder.build(kind, RandomNumberGenerator.new())
 		for part in fspec.parts:
 			if part.type == "funnel":
-				light = light and ChannelMesh.funnel(part).faces.size() / 3 < 1200
+				light = light and ChannelMesh.funnel(part).faces.size() / 3 < 1500
 		var fpath: TrackPath = fspec.path
 		for _k in 300:
 			var at := fpath.points[scan_rng.randi_range(0, fpath.size() - 1)] + \
@@ -212,7 +212,7 @@ func _init() -> void:
 			var quick := TrackFlow._scan_coarse(fpath, at, scan_rng.randi_range(0, fpath.size() - 1))
 			if quick.y > full.y + 0.01:
 				coarse_ok = false
-	check(light, "funnel collision meshes stay under 1200 triangles")
+	check(light, "funnel collision meshes stay under 1500 triangles")
 	check(coarse_ok, "coarse funnel search finds the nearest path sample")
 
 	# Pinball kicks never send a marble back up the board.
