@@ -24,5 +24,8 @@ mono_crash.*.json
 # Uncomment if your project does not version PCK files as runtime dependencies.
 # *.pck
 
-# Local export output
+# Local export output and check results (tools/run_checks)
 build/
+
+# Python cache (tools/audio)
+__pycache__/

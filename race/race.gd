@@ -148,6 +148,8 @@ var follow_leader := true
 ## --report: average physics frame time while racing (for big-field checks).
 ## Engine.time_scale outside races (1, or --timescale for test runs).
 var _base_time_scale := 1.0
+## The project's physics steps per second, at normal speed.
+var _base_ticks: int = ProjectSettings.get_setting("physics/common/physics_ticks_per_second")
 var _phys_ms := 0.0
 var _phys_ticks := 0
 ## --report: peak physics frame (ms) per track piece, keyed by the piece holding the most
@@ -182,7 +184,7 @@ func _ready() -> void:
 	if _cli.has("marble"):
 		config.player_marble = clampi(int(_cli.marble) - 1, 0, 7)
 	report_mode = _cli.has("report")
-	# Dev/CI switches for the inspector toggles (e.g. for screenshots).
+	# Dev switches for the inspector toggles (e.g. for screenshots).
 	if _cli.has("stats"):
 		use_marble_stats = true
 	if _cli.has("betting"):
@@ -199,8 +201,11 @@ func _ready() -> void:
 	Marble.use_stats = use_marble_stats
 	if _cli.has("fixed_lanes"):
 		random_start_lanes = false
-	config.marble_count = GameSettings.marble_count if GameSettings.marble_count > 0 else marble_count
-	config.colours_count = GameSettings.colours_count if GameSettings.marble_count > 0 else colours_count
+	# --report runs ignore the player's saved race options, so they give the same results
+	# on every machine.
+	var use_saved := GameSettings.marble_count > 0 and not report_mode
+	config.marble_count = GameSettings.marble_count if use_saved else marble_count
+	config.colours_count = GameSettings.colours_count if use_saved else colours_count
 	if _cli.has("marbles"):
 		config.marble_count = int(_cli.marbles)
 	if _cli.has("half"):
@@ -208,7 +213,7 @@ func _ready() -> void:
 	if _cli.has("colours_count"):
 		config.colours_count = true
 	if _cli.has("heavy_funnel"):
-		# The funnel as it was before the 32-marble stutter fix, for comparing in CI.
+		# The funnel as it was before the 32-marble stutter fix, for comparing.
 		TrackFlow.coarse_funnel_scan = false
 		ChannelMesh.light_funnel_collision = false
 	if _cli.has("names"):
@@ -223,8 +228,7 @@ func _ready() -> void:
 	if _cli.has("timescale"):
 		# Dev aid for recording or checking long races: run the game N times faster.
 		_base_time_scale = float(_cli.timescale)
-		Engine.time_scale = _base_time_scale
-		Engine.max_physics_steps_per_frame = 32
+		_set_race_speed(false)
 	audio = RaceAudio.new()
 	audio.name = "Audio"
 	add_child(audio)
@@ -293,7 +297,7 @@ func start_race() -> void:
 	_spawn_marbles()
 	flow = TrackFlow.new(builder.pieces, marbles, config.track_seed)
 	flow.rule_interval = place_rules_interval
-	flow.pacing = pack_pacing or GameSettings.pack_pacing
+	flow.pacing = pack_pacing or (GameSettings.pack_pacing and not report_mode)
 	flow.free_speed_cap = free_speed_cap
 	flow.marble_reset.connect(_on_marble_reset)
 	audio.attach(marbles, builder.pieces)
@@ -427,6 +431,9 @@ func stop_countdown() -> void:
 func _set_race_speed(on: bool) -> void:
 	var k := race_speed if on else 1.0
 	Engine.time_scale = _base_time_scale * k
+	# time_scale alone stretches each physics step, which changes how marbles bounce. More
+	# steps per second to match keeps every step the same length in race time.
+	Engine.physics_ticks_per_second = roundi(_base_ticks * Engine.time_scale)
 	# Enough physics steps per rendered frame for the faster clock (down to ~20 fps).
 	Engine.max_physics_steps_per_frame = maxi(8, ceili(Engine.time_scale * 3.0))
 
@@ -651,7 +658,7 @@ func _finish_report() -> void:
 	print_report(report)
 	race_done.emit(report)
 	if _cli.has("report"):
-		# Pass/fail for CI: every marble must finish, with few checkpoint resets.
+		# Pass/fail for tools/run_checks.gd: every marble must finish, with few checkpoint resets.
 		var dnf := 0
 		var resets := 0
 		for row in report.results:

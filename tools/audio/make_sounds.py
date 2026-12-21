@@ -149,18 +149,6 @@ def diverter():
     return normalize(fade(x + rattle, 0.0002, 0.015), -1.0)
 
 
-def switch_flip():
-    """Toggle switch flipping over: two quick mechanical clicks."""
-    n = int(0.16 * SR)
-    out = np.zeros(n)
-    for start, f, a in [(0, 3100, 1.0), (int(0.045 * SR), 2300, 0.8)]:
-        m = n - start
-        c = partials(m, [(f, 1.0, 0.008), (f * 1.8, 0.5, 0.005)])
-        c += fft_band(rng.standard_normal(m), 2500, 10000) * env_exp(m, 0.0015) * 0.8
-        out[start:] += a * c
-    return normalize(fade(out, 0.0002, 0.01), -1.0)
-
-
 def funnel_hit():
     """Marble bumping the funnel bowl: a resonant plastic 'bonk' that rings briefly."""
     n = int(0.45 * SR)
@@ -319,7 +307,6 @@ def main():
         write_wav(f"peg_{i + 1}.wav", peg(i))
         write_wav(f"thud_{i + 1}.wav", thud(i))
     write_wav("diverter.wav", diverter())
-    write_wav("switch_flip.wav", switch_flip())
     write_wav("funnel_hit.wav", funnel_hit())
     write_wav("countdown_beep.wav", beep(660, 0.25))
     write_wav("go.wav", go_cue())

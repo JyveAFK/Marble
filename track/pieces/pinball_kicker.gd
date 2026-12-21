@@ -6,7 +6,7 @@ extends Area3D
 
 ## Speed change of a kick, m/s.
 const KICK_SPEED := 1.8
-## A marble isn't kicked again by the same kicker within this many seconds.
+## A marble isn't kicked again by the same kicker within this many race seconds.
 const COOLDOWN := 0.3
 
 ## "bumpers" (kick away from the centre) or "kickers" (kick off the bar's face).
@@ -17,6 +17,9 @@ var up := Vector3.UP
 ## Slingshot bar direction, world space (kickers only).
 var bar_dir := Vector3.RIGHT
 var _last := {}
+## Physics seconds since this kicker was built (race time, not real time, so the cooldown
+## holds at any Race.race_speed and in fast headless test runs).
+var _time := 0.0
 
 
 func _ready() -> void:
@@ -24,15 +27,23 @@ func _ready() -> void:
 	body_entered.connect(_on_body_entered)
 
 
+func _physics_process(delta: float) -> void:
+	_time += delta
+
+
 func _on_body_entered(body: Node3D) -> void:
 	var rb := body as RigidBody3D
-	if rb == null:
+	if rb == null or not take_kick(rb.get_instance_id()):
 		return
-	var now := Time.get_ticks_msec() / 1000.0
-	if now - float(_last.get(rb.get_instance_id(), -10.0)) < COOLDOWN:
-		return
-	_last[rb.get_instance_id()] = now
 	rb.apply_central_impulse(kick_direction(rb.global_position) * KICK_SPEED * rb.mass)
+
+
+## True, and starts the cooldown, if the marble with this instance id can be kicked now.
+func take_kick(id: int) -> bool:
+	if _time - float(_last.get(id, -10.0)) < COOLDOWN:
+		return false
+	_last[id] = _time
+	return true
 
 
 ## Unit direction to kick a marble at pos: away from the kicker, flat on the board, never

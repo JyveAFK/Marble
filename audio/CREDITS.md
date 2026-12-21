@@ -11,7 +11,6 @@ so they can ship in any build with no attribution needed. Re-run the script to r
 | sfx/peg_1..2.wav | Marble tapping a peg |
 | sfx/thud_1..2.wav | Landing on / knocking the channel, start gate |
 | sfx/diverter.wav | Glancing off a diverter board or a switch gate |
-| sfx/switch_flip.wav | Toggle / sweep switch changing route |
 | sfx/funnel_hit.wav | Bumping the funnel bowl |
 | sfx/countdown_beep.wav, sfx/go.wav | Start countdown (3, 2, 1) and gate opening |
 | sfx/finish_bell.wav | First marble over the line |
