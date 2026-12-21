@@ -247,6 +247,15 @@ func _init() -> void:
 				kicks_ok = false
 	check(kicks_ok, "pinball bumpers and kickers kick sideways or forward, never back")
 
+	# Their cooldown runs on race time (physics steps), per marble.
+	var kicker := PinballKicker.new()
+	var cool_ok := kicker.take_kick(1) and not kicker.take_kick(1) and kicker.take_kick(2)
+	kicker._physics_process(PinballKicker.COOLDOWN * 0.9)
+	cool_ok = cool_ok and not kicker.take_kick(1)
+	kicker._physics_process(PinballKicker.COOLDOWN * 0.2)
+	check(cool_ok and kicker.take_kick(1), "pinball bumper and kicker cooldowns run on race time")
+	kicker.free()
+
 	# Spirals loop at most twice, a spiral or corkscrew is never followed by another, and
 	# (away from the last stretch, where curves fill the remaining time) opens into an obstacle.
 	var loops_ok := true

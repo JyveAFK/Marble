@@ -59,8 +59,9 @@ colours; `track_style.gd` is the optional look set in the inspector; `track.gdsh
 - `audio/audio_settings.gd`: bus volumes. `audio/sound_bank.gd`: sound names to files.
 - `world/daylight.gd`: time-of-day presets for sun, ambient light and `world/sky.gdshader`.
 
-**`tools/`**: `self_test.gd`, `validate_tracks.gd` and `build_benchmark.gd` run headless; `test_sphere.gd` is an export
-smoke test scene; `audio/make_sounds.py` generates every sound.
+**`tools/`**: `run_checks.gd` runs every check and prints a summary, started by `run_checks.bat` (Windows) or
+`run_checks.sh` (macOS, Linux); it uses `self_test.gd`, `validate_tracks.gd`, `build_benchmark.gd` and `Race`'s
+`--report`, which all run headless; `test_sphere.gd` is an export smoke test scene; `audio/make_sounds.py` generates every sound.
 
 ## Where to start for common jobs
 
@@ -75,4 +76,5 @@ smoke test scene; `audio/make_sounds.py` generates every sound.
 | Add a saved option | `game_settings.gd` (variable, `_ready`, `set_option`, `save`), then `options_menu.gd` |
 | Change pinball flippers | `flipper.gd`, `ObstacleBuilder._flipper_bay`, `Race.flip`, `flip_input.gd` |
 | Change marble looks or physics | `marble.gd`, `marble.gdshader` |
+| Add a check | `self_test.gd` for logic, `_plan` in `run_checks.gd` for a test race |
 | Add or swap a sound | `make_sounds.py`, `sound_bank.gd`, `race_audio.gd` |

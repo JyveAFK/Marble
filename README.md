@@ -1,20 +1,23 @@
 # !Marbles
 
 Pick one of 8 marbles and watch them race down a track generated from a seed.
-Built with Godot 4.7 (GDScript, Jolt physics). The plan lives in the project's
-development plan doc; this repo currently covers **M0 (project setup)**,
-**M1 (map generation)**, **M2 (marbles rolling)** and **M3 (audio)**.
+Built with Godot 4.8 (GDScript, Jolt physics). The game has the seeded track generator,
+physics races for 4 to 32 marbles, a Pinball mode, sound and music, options, and a
+setup page and end card. Betting, seasons and marble stats are built too, but switched
+off by default.
+
+To find your way round the code, start with [CODEMAP.md](CODEMAP.md).
 
 ## Running it
 
-Open the folder in Godot 4.7.x and press Play. The game opens on the **title
-screen** (`ui/title.tscn`): the eight marbles turning under the lights, with
+Open the folder in Godot 4.8 (last checked with 4.8 rc2) and press Play. The game opens
+on the **title screen** (`ui/title.tscn`): the marbles turning under the lights, with
 **Play**, **Options** and **Quit** (Quit is hidden on phones and the web).
 
 **Options** (also on the race setup panel) sets Master, Music, Sound effects and
 Menu sounds volume with a mute each, graphics quality (Low, Medium, High),
 fullscreen (desktop) and the FPS readout, and the chase camera's follow
-distance, drag speed and invert. Everything saves as it changes
+distance, drag speed and invert, the time of day, and pack pacing. Everything saves as it changes
 (`user://audio.cfg`, `user://settings.cfg`; autoloads `AudioSettings` and
 `GameSettings`). Quality: Low turns off shadows, glow, SSIL and MSAA and draws
 3D at 75%; Medium has shadows, glow and 2x MSAA; High adds SSIL (desktop only).
@@ -23,16 +26,17 @@ distance, drag speed and invert. Everything saves as it changes
 
 - The seed starts as the time the game was launched (HHMMSS, e.g. 151403), then
   carries on from the last race. Type another (or press the dice for a random one), pick a route (Very short,
-  Short, Medium or Long: about 1, 3, 5 or 10 minutes), click your marble (the
-  eight marbles turn in 3D; arrow keys work too) and press **Start race**. The
+  Short, Medium or Long: about 1, 3, 5 or 10 minutes), a **Mode** (race or Pinball) and
+  how many **Marbles** race (4, 8, 16 or 32), click your marble (they turn in 3D;
+  arrow keys work too) and press **Start race**. The
   marble you pick is remembered (also from the title screen).
 - The camera follows your marble. **<** / **>** (or Left / Right, A / D, Tab / Shift+Tab, or keys
   1-8) watch another marble, **Mine** (Space) goes back to yours, **Overview**
   (O) shows the whole track. R races the same track again. Drag with any mouse
   button (or a finger) to orbit the camera, scroll to zoom, double click to reset.
 - When the first marble crosses the line a 10 second finish window opens.
-  Marbles over the line inside it score points (placeholder table: 10, 8, 6, 5,
-  4, 3, 2, 1); later ones score 0. When the window closes the clock stops and
+  Marbles over the line inside it score points (10, 8, 6, 5, 4, 3, 2, 1);
+  later ones score 0. When the window closes the clock stops and
   the **end card** shows (styled after the finish cards in Downhill Surf and Solar
   Punk Glider): your place, your score for the race and your total this session,
   your marble's stats (place, time, top speed, marbles passed, times passed, spins
@@ -40,13 +44,13 @@ distance, drag speed and invert. Everything saves as it changes
   (same track), **Next** (seed + 1), **Random** (dice), **Marble** (pick another)
   and **Title**. The next race (seed + 1) starts on its own after 10 seconds
   unless you press **Stay here**. H hides the card, N starts a random track.
-- Marbles start in random lanes each race.
+- Marbles start in random lanes each race (see `random_start_lanes` below).
 - Esc leaves the race and goes back to the setup; Esc again (or **Title
   screen**) goes back to the title.
 - Race command-line options given to the title scene go straight on to the race.
 
 **Track overview** (button on the setup page, or open
-`ui/track_debug.tscn`) is the M1 inspection screen:
+`ui/track_debug.tscn`) is for inspecting tracks:
 
 - Type a seed (numbers or any text) or press **Random**, pick a race length
   (1, 3, 5 or 10 minutes), and press **Regenerate**.
@@ -93,7 +97,7 @@ Lighting: both scenes have a `WorldEnvironment` and a `Sun` (DirectionalLight3D)
 node you can select and tweak in the editor. They share
 `world/default_environment.tres`, so sky and ambient changes apply to both.
 
-`tools/test_sphere.tscn` is the M0 smoke scene: a ball rolling down a ramp,
+`tools/test_sphere.tscn` is a smoke-test scene: a ball rolling down a ramp,
 for checking each export target runs rendering and physics.
 
 ## Layout
@@ -101,15 +105,15 @@ for checking each export target runs rendering and physics.
 | Folder | What's in it |
 | --- | --- |
 | `track/generator/` | Pure-logic generator: `TrackGenerator`, `CurveBuilder`, `ObstacleBuilder`, `TrackValidator`, data classes (`PieceSpec`, `TrackPath`, `TrackLayout`, `RaceConfig`) and shared rules in `TrackConst`. No nodes, runs headless. |
-| `track/pieces/` | `TrackPiece` (the piece contract), `PieceBuilder` (spec to nodes), `ChannelMesh` (channel sweep and funnel mesh), `RouteSwitch` (toggle and sweep switch logic). |
-| `track/` | `TrackBuilder` (builds a layout a few pieces per frame), `TrackMaterials` (plastic palette). |
+| `track/pieces/` | `TrackPiece` (the piece contract), `PieceBuilder` (spec to nodes), `ChannelMesh` (channel sweep and funnel mesh), `RouteSwitch` (toggle and sweep switch logic), `PinballKicker` (bumpers and kickers), `Flipper`. |
+| `track/` | `TrackBuilder` (builds a layout a few pieces per frame), `TrackMaterials` (plastic palette), `TrackStyle` (optional looks), `track.gdshader`. |
 | `camera/` | `DebugCamera` (fly, ride, overview). |
-| `race/` | Race screen (`race.tscn`): `Race` (race flow, finish window, points), `TrackFlow` (hidden assist forces, progress, checkpoint resets), `RaceCamera`, `RaceHud`. |
-| `marbles/` | `Marble`: the RigidBody3D marble (8 marbles that roll the same and differ in look), `marble.gdshader`: the one shared marble shader. |
-| `settings/` | `GameSettings` autoload (graphics and camera options). |
-| `world/` | Shared environment (sky, ambient light) used by the scenes. |
-| `ui/` | Title screen, `OptionsMenu`, track debug screen, `DebugOverlay` autoload (FPS, physics time, seed). |
-| `tools/` | Headless validation, self tests, build benchmark, M0 test scene. |
+| `race/` | Race screen (`race.tscn`): `Race` (race flow, finish window, points), `TrackFlow` (hidden assist forces, progress, checkpoint resets), `RaceCamera`, `RaceHud`, `RaceAudio`, `Betting` (bets and seasons). |
+| `marbles/` | `Marble`: the RigidBody3D marble (they roll the same and differ in look), `marble.gdshader`: the one shared marble shader. |
+| `settings/` | `GameSettings` autoload (graphics, camera and race options). |
+| `world/` | Shared environment, sky shader and `Daylight` (time of day). |
+| `ui/` | Title screen, `MarblePicker`, `OptionsMenu`, track overview screen, flipper input and pads, `DebugOverlay` autoload (FPS, physics time, seed). |
+| `tools/` | The check runner (`run_checks`), track validation, self test, build benchmark, smoke-test scene, sound generator. |
 | `audio/` | Sounds and music (generated, CC0; see `audio/CREDITS.md`), `SoundBank`, the `AudioSettings` autoload. |
 
 ## How generation works
@@ -130,8 +134,8 @@ for checking each export target runs rendering and physics.
    chokepoint after a gate), step-down stairs, a wide shallow dish, and a split
    chamber: an arrow of pegs splits the pack round a central island and the two
    sides merge into one exit). Spirals loop at most twice, and a spiral or
-   corkscrew always opens into an obstacle rather than another curve. Turning curves have a 30% chance
-   of low ridges or bumps on the inner side, angled forward so they push
+   corkscrew always opens into an obstacle rather than another curve. Most turning curves have a long
+   ridge or a few bumps on the inner side, angled forward so they push
    corner-cutters toward the outside. Half of the toggles and crossovers have low
    bumps along one route, so that route is a little slower.
 4. Each piece is snapped to the previous exit and checked against everything
@@ -144,10 +148,10 @@ for checking each export target runs rendering and physics.
 6. The whole track is moved so it's centred on the origin.
 
 Every connector is straight, unbanked and at the 4 degree base grade, so pieces
-always join cleanly. Times use nominal speeds per piece type for now; M2
-replaces them with measured values.
+always join cleanly. Times come from a nominal speed per piece type
+(`TrackConst.SPEED_*`).
 
-### Obstacles in this first version
+### Obstacles
 
 - **Toggle switches** and **crossovers** have an invisible `RouteSwitch` (no
   gate to see): each marble arriving at the T is handed its route in turn, and
@@ -159,9 +163,9 @@ replaces them with measured values.
   lane. Route i drops i steps first and the rest at the end, so crossing routes
   are always a step apart in height and all merge at the same height. Every
   route keeps descending.
-- **Curve ridges/bumps**: 30% of turning curves get a row of angled ridges or bumps on
-  the inner side; in a long row every 20th ridge reaches most of the way across to
-  push marbles right out wide. 90% of the other turning curves get 1 to 3 bumps.
+- **Curve ridges/bumps**: 30% of turning curves get angled long ridges (at least one)
+  that reach most of the way across from the inner side and push marbles right out
+  wide. 90% of the other turning curves get 1 to 3 inner bumps.
 - **Peg boards** come standard, long, wide or long and wide, with one round
   bumper against each side wall (staggered, one higher up than the other) that
   kicks marbles back in towards the middle; **diverter boards** hold 1 to 5 diverters.
@@ -173,22 +177,26 @@ replaces them with measured values.
 
 - `random_start_lanes` on the `Race` node (on by default): untick it and marble 1 always
   starts in slot 1, marble 2 in slot 2 and so on (`--fixed_lanes`).
-- The setup page's marble count option (next to Mode) races the full field or half of it:
-  8 or 4 (always marbles 1-4; the picker then shows just those four, centred, on the
-  setup page and the title screen). Saved. `--half`.
-- `marble_count` on the `Race` node (testing, 2-32, `--marbles=N`): above 8 the start
+- The setup page's **Marbles** option (next to Mode) races 4, 8, 16 or 32. 4 is always
+  marbles 1-4 (`--half`; the picker then shows just those four, centred, on the setup
+  page and the title screen). Saved.
+- `marble_count` on the `Race` node (2-32, `--marbles=N`) is the number used until the
+  player picks one. Above 8 the start
   gate gets another row of 8 slots per 8 marbles and marbles 9+ get generated looks
   (darker / lighter / shifted colours with a different pattern and finish mix). With
   more than 8 you back a **colour**: the picker shows colours only, every marble of your
-  colour races for you and the best placed one sets your place and points (and settles
-  bets and season points). Places 9+ repeat the race-place rules of 2nd-8th (only the
-  leader gets 1st's slowdown). The standings and results show the top 7 plus your best
+  colour races for you. Two ways to score, picked on the setup page: **Selected colour
+  wins** (your colour's best finisher sets your place and points; places past 8 score 0)
+  or **Colours count** (`colours_count`, `--colours_count`: place p of N scores N - p + 1
+  for its colour, and colours are ranked by their totals). Places 9+ repeat the
+  race-place rules of 2nd-8th (only the leader gets 1st's slowdown). The standings and results show the top 7 plus your best
   marble, only the 8 marbles nearest the camera get shadows, and impact sounds are
-  capped at 24 a second. Places past 8 score 0.
+  capped at 24 a second.
 - `race_speed` on the `Race` node (0.25-4, default 1, `--race_speed=N`): runs the race
   that many times faster, from the gate opening to the end (menus and countdown at
-  normal speed). Physics steps stay the same size, so marbles take the same paths; the
-  clock and times are in race seconds.
+  normal speed). There are more (or fewer) physics steps a second to match, so each step
+  stays the same size and marbles take the same paths; the clock and times are in race
+  seconds. 2x needs about twice the physics work.
 
 ## Marble names
 
@@ -196,7 +204,7 @@ replaces them with measured values.
 the picker, standings, toasts, bets and results all use it, and the title screen reads it
 from `race.tscn`. A blank entry keeps the colour name. `--names=A,B,...` sets it for a run.
 
-## Marble stats (M6)
+## Marble stats
 
 **Off by default**: all eight marbles are exactly the same. Tick `use_marble_stats` on
 the `Race` node (or run with `--stats`) to switch them on. Then each marble has four
@@ -241,9 +249,11 @@ marble and score the same way, but:
   Space or **Leader** goes back to following the leader.
 - A flipper icon pulses at the top of the screen while the watched marble is within
   `flipper_warning` (3) seconds of a bay.
+- Touch screens get a flipper pad in each bottom corner (`flipper_pads_always` or `--pads`
+  shows them anywhere), and a gamepad's shoulder buttons and triggers flip too.
 - No betting in this mode. `--autoflip` flips both sides every 1.3 s (for testing).
 
-## Betting and seasons (M5)
+## Betting and seasons
 
 Both are **off by default**: tick them on the `Race` node in `race/race.tscn`
 (group "Betting and seasons"), or run with `--betting` / `--seasons`.
@@ -267,7 +277,7 @@ of: round colour dots, an accent bar on your marble's row (and a light highlight
 the watched one), right-aligned monospace gaps, gaps as time behind the leader
 ("+1.2s") instead of metres, rows sliding to their new place, a rounded translucent
 card, and gold/silver/bronze for the top three. All off is the original look; they
-apply at once. `--standings_all` turns them all on (used for the CI race screenshot).
+apply at once. `--standings_all` turns them all on.
 
 ## Sky and time of day
 
@@ -285,7 +295,7 @@ Every marble is drawn by one shader, `marbles/marble.gdshader`, with its own
 material settings: colour, number (pool-ball style, in a white spot on two
 sides), pattern (solid, striped, or banded with a thin white band and white
 poles) and finish (glossy, matte or metallic). Metal gets a soft fake studio
-reflection, since the race sky is black. The eight looks are in `Marble.LOOKS`:
+reflection. The eight looks are in `Marble.LOOKS`:
 
 | # | Marble | Pattern | Finish |
 | --- | --- | --- | --- |
@@ -298,23 +308,24 @@ reflection, since the race sky is black. The eight looks are in `Marble.LOOKS`:
 | 7 | Purple | striped | metallic |
 | 8 | Pink | banded | glossy |
 
-## How the marbles roll (M2)
+## How the marbles roll
 
 Marbles are Jolt `RigidBody3D` spheres (radius 0.25 m, CCD on) rolling on the
-track's collision meshes at 60 Hz with physics interpolation. All eight are
-identical, so who wins is down to bumps and bounces. `TrackFlow` adds small
+track's collision meshes at 60 Hz with physics interpolation. All of them
+are identical (unless marble stats are on), so who wins is down to bumps and bounces. `TrackFlow` adds small
 hidden forces every physics tick:
 
 - **Speed band.** Each piece type has a nominal speed (`TrackConst.SPEED_*`,
   the same numbers the generator uses for its time estimate, scaled by
   `TrackFlow.PACE`). Below it a marble is pushed along the track, harder the
   slower it is, so it gets up to speed quickly on gentle sections; above it,
-  it's braked. That's why races land close to the length you picked.
+  it's braked. This is with **pack pacing** on, which keeps races close to the length
+  you picked. With it off (the default) gravity sets the speed, so race times vary more.
 - **Switches and crossovers.** In the T-piece each marble is steered toward the
   route its switch handed it on arrival, so the pack splits up in turn with no
   gate in the way.
 - **Race-place rules.** To stop the order settling, each place gets its own tweak
-  (`TrackFlow.PLACE_*`), re-ranked every tick: 1st runs 6% slower; 2nd drifts
+  (`TrackFlow.PLACE_*`), re-checked every `place_rules_interval`: 1st runs 6% slower; 2nd drifts
   right on straights; 3rd drifts left; 4th runs 6% faster; 5th drifts right on
   straights; 6th runs 2% faster and drifts left; 7th runs 4% faster; 8th drifts
   right and runs 6% faster. Drifts are a sideways push (1.4 m/s²) and are off in
@@ -325,7 +336,8 @@ hidden forces every physics tick:
   On diverter boards the wall is 0.35 m higher where each diverter meets it.
 - **Pinball kicks.** Bumpers and kickers give a sideways shove on contact; the
   part that would send a marble back up the board is dropped, so marbles are
-  deflected, never bounced back and forth.
+  deflected, never bounced back and forth. The same one can't kick a marble again for
+  0.3 s of race time.
 - **Funnel.** For the first 9-14 s in the bowl (per funnel) marbles are held at
   orbit speed so the pack laps the rim together and knocks each other about;
   then marbles are leaned inward on the bowl's flat outer ring and their
@@ -348,13 +360,10 @@ godot --headless --fixed-fps 60 --path . res://race/race.tscn -- --seed=3 --leng
 
 prints every marble's time, points and resets, the measured average speed per
 piece type, and how many marbles took each switch route, then exits with code 1
-if a marble didn't finish or there were more than 4 resets. Across 88 test races
-(16 at 1 minute, 48 at 3, 8 at 5, 8 at 10, 8 at 10 counted once) there was 1
-reset in total and every marble finished. Winners came in at 87-105% of the
-target time for 1 minute races, 93-103% for 3 minutes, 98-101% for 5 and
-97-100% for 10. Add `--timescale=8` to watch a race (or take a `--shot`) faster.
+if a marble didn't finish or there were more than 4 resets (`--max_resets=N`). Add
+`--timescale=8` to watch a race (or take a `--shot`) faster.
 
-## Audio (M3)
+## Audio
 
 - New contacts play an impact sound scaled by how hard they hit: marble on marble
   (clack), pegs and corner ridges, diverters, the funnel bowl, the channel and the start
@@ -365,16 +374,38 @@ target time for 1 minute races, 93-103% for 3 minutes, 98-101% for 5 and
   short jingle on the results.
 - A 16-bar music loop plays throughout, quieter outside the race itself.
 - Buses: Master (with a limiter) -> Music, SFX, UI. The `AudioSettings` autoload sets
-  and saves a 0-1 volume and mute per bus (`user://audio.cfg`), ready for M4's options
+  and saves a 0-1 volume and mute per bus (`user://audio.cfg`), set on the options
   screen.
 - All sounds come from `tools/audio/make_sounds.py` (numpy + ffmpeg). Rebuild them with
   `python3 tools/audio/make_sounds.py`.
 
 ## Checks
 
+The checks run on your own machine:
+
+- **Windows:** drag the Godot `.exe` onto `tools/run_checks.bat`.
+- **macOS, Linux:** run `tools/run_checks.sh /path/to/godot`.
+
+The path can be left out if `godot` is on the PATH or the `GODOT` environment variable
+is set. Close the Godot editor first, since the first step re-imports the project. After
+a minute or two it prints a summary to copy (also in `build/checks/summary.txt`, with a
+log for every check next to it):
+
+- every scene loads with no script errors or warnings;
+- the self test (`tools/self_test.gd`) passes;
+- 25 seeds of each race length give valid tracks;
+- timed test races at 1 and 3 minutes, with 4, 8 and 32 marbles and in Pinball mode:
+  every marble finishes with few resets, and a race at double `race_speed` gives exactly
+  the same result.
+
+Add `--full` for 200 seeds per length, 5 and 10 minute races, pack pacing and more. It
+all runs headless, so it can't catch shader errors or anything that only looks wrong.
+
+To run one check by hand:
+
 ```sh
 godot --headless --import                       # once, builds the class cache
-godot --headless -s res://tools/self_test.gd    # validator catches bad tracks; switch sequences
+godot --headless -s res://tools/self_test.gd
 godot --headless -s res://tools/validate_tracks.gd -- --seeds=1000 --lengths=1,3,5,10
 godot --headless -s res://tools/build_benchmark.gd -- --seed=1 --length=10
 ```
@@ -383,17 +414,12 @@ The validator checks every route of every piece: connectors match in position
 and heading, samples are at most 0.25 m apart, every sample descends at 3
 degrees or more, no two pieces overlap (with vertical clearance where they
 pass over each other), crossover routes keep 1 m between passes, and the
-estimated time is within 10% of the target. The same checks run in GitHub
-Actions on every pull request (200 seeds per length), plus six race simulations
-and a rendered check on the Compatibility renderer (under xvfb) that fails on
-shader errors and uploads screenshots of the title, options, race setup, a race and the end card as the
-`screenshots` artifact.
+estimated time is within 10% of the target.
 
 ## Not done yet
 
-- Export presets exist for Windows, Android and Web, but nobody has exported
-  and run them yet (needs export templates and the Android SDK on a dev machine).
-- Points per place are a placeholder until betting and seasons (M5).
+- Export presets exist for Windows, Android and Web. The Windows and Android exports
+  haven't been checked.
 - Marbles collide with each other; turning that off is a one-line change if it
   races better.
 - The chase camera can pass through track above the marble on tightly stacked
