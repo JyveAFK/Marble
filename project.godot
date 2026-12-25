@@ -12,7 +12,7 @@ config/icon="res://icon.svg"
 boot_splash/bg_color=Color(0, 0, 0, 1)
 boot_splash/image="res://LuvDGodot.png"
 boot_splash/minimum_display_time=1500
-config/features=PackedStringArray("4.7")
+config/features=PackedStringArray("4.8")
 
 [autoload]
 
