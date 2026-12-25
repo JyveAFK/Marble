@@ -494,7 +494,14 @@ func _apply(t: Tracker) -> void:
 static func _ahead(a: Tracker, b: Tracker) -> bool:
 	if a.finished != b.finished:
 		return a.finished
-	return a.progress > b.progress
+	if a.progress != b.progress:
+		return a.progress > b.progress
+	return a.marble.index < b.marble.index
+
+
+## True if marble a, over the line ago_a seconds ago, is placed ahead of marble b.
+static func finished_before(ago_a: float, a: int, ago_b: float, b: int) -> bool:
+	return ago_a > ago_b or (ago_a == ago_b and a < b)
 
 
 ## True while a marble is in its funnel's circling phase (still out near the rim).
@@ -817,12 +824,16 @@ func _free_spot(path: TrackPath, s: float, me: Marble) -> Vector2:
 func standings(finish_order: Array) -> Array[Tracker]:
 	var out: Array[Tracker] = []
 	for i in finish_order:
-		out.append(trackers[i])
+		for t in trackers:
+			if t.marble.index == i:
+				out.append(t)
+				break
 	var rest: Array[Tracker] = []
 	for t in trackers:
 		if not out.has(t):
 			rest.append(t)
-	rest.sort_custom(func(a: Tracker, b: Tracker) -> bool: return a.progress > b.progress)
+	rest.sort_custom(func(a: Tracker, b: Tracker) -> bool:
+		return a.progress > b.progress or (a.progress == b.progress and a.marble.index < b.marble.index))
 	out.append_array(rest)
 	return out
 

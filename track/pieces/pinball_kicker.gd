@@ -38,9 +38,10 @@ func _on_body_entered(body: Node3D) -> void:
 	rb.apply_central_impulse(kick_direction(rb.global_position) * KICK_SPEED * rb.mass)
 
 
-## True, and starts the cooldown, if the marble with this instance id can be kicked now.
+## True, and starts the cooldown (less a hair: summed tick lengths land a rounding error
+## either side of it, depending on how long the track took to build), if the marble with this instance id can be kicked now.
 func take_kick(id: int) -> bool:
-	if _time - float(_last.get(id, -10.0)) < COOLDOWN:
+	if _time - float(_last.get(id, -10.0)) < COOLDOWN - 0.001:
 		return false
 	_last[id] = _time
 	return true

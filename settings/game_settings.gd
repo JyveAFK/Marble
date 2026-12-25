@@ -40,6 +40,11 @@ var marble_count := 0
 ## best finisher scores), true = "Colours count" (every marble's place scores for its
 ## colour; colours ranked by their totals).
 var colours_count := false
+## What every marble is made of (Marble.MATERIALS). Looks only.
+var marble_material := 0
+## Set by the title screen's Daily Race button: the race scene opens on the Daily Race.
+## Not saved.
+var open_daily := false
 ## Track seed for this run of the game: the launch time as HHMMSS, then whatever seed
 ## the last race used. Not saved, so every launch starts on a new track.
 var session_seed := 1
@@ -65,11 +70,13 @@ func _ready() -> void:
 		var old_half := bool(cfg.get_value("race", "half_field", false))
 		marble_count = clampi(int(cfg.get_value("race", "marble_count", 4 if old_half else 0)), 0, 32)
 		colours_count = bool(cfg.get_value("race", "colours_count", colours_count))
+		marble_material = clampi(int(cfg.get_value("race", "marble_material", marble_material)), 0, Marble.MATERIALS.size() - 1)
+	Marble.material_kind = marble_material
 	_apply_window()
 
 
 ## Sets one option by name ("quality", "fullscreen", "show_fps", "camera_distance",
-## "orbit_speed", "invert_drag", "marble", "time_of_day"), saves, and tells listeners.
+## "orbit_speed", "invert_drag", "marble", "time_of_day", "marble_material"...), saves, and tells listeners.
 func set_option(key: String, value: Variant) -> void:
 	match key:
 		"quality":
@@ -94,6 +101,9 @@ func set_option(key: String, value: Variant) -> void:
 			marble_count = clampi(int(value), 0, 32)
 		"colours_count":
 			colours_count = bool(value)
+		"marble_material":
+			marble_material = clampi(int(value), 0, Marble.MATERIALS.size() - 1)
+			Marble.material_kind = marble_material
 		_:
 			push_warning("Unknown setting: " + key)
 			return
@@ -115,6 +125,7 @@ func save() -> void:
 	cfg.set_value("race", "pack_pacing", pack_pacing)
 	cfg.set_value("race", "marble_count", marble_count)
 	cfg.set_value("race", "colours_count", colours_count)
+	cfg.set_value("race", "marble_material", marble_material)
 	cfg.save(SAVE_PATH)
 
 
@@ -135,14 +146,15 @@ func _apply_window() -> void:
 ## Applies the graphics quality to a scene's viewport, environment and sun.
 ## Low: no shadows, glow or SSIL, no MSAA, 3D drawn at 75% and scaled up.
 ## Medium: shadows, glow and 2x MSAA. High: adds SSIL (Forward+ only) and softer shadows.
-func apply_scene(viewport: Viewport, env: Environment, sun: DirectionalLight3D) -> void:
+## time: a time of day to use instead of the player's choice (-1 = theirs).
+func apply_scene(viewport: Viewport, env: Environment, sun: DirectionalLight3D, time := -1) -> void:
 	viewport.msaa_3d = Viewport.MSAA_DISABLED if quality == 0 else Viewport.MSAA_2X
 	viewport.scaling_3d_scale = 0.75 if quality == 0 else 1.0
 	if env != null:
 		env.ssil_enabled = quality >= 2
 		env.glow_enabled = quality >= 1
 	# Sky, sun and ambient light for the time of day (Match my clock reads the time now).
-	Daylight.apply(time_of_day, env, sun)
+	Daylight.apply(time_of_day if time < 0 else time, env, sun)
 	if sun != null:
 		sun.shadow_enabled = quality >= 1
 		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if quality >= 2 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS

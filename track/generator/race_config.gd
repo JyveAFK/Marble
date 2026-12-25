@@ -18,6 +18,22 @@ extends Resource
 @export var pinball := false
 @export var flipper_min := 60.0
 @export var flipper_max := 120.0
+## Daily Race: its day, "YYYY-MM-DD" UTC ("" = any other race). See DailyRace.
+@export var daily_day := ""
+## Time of day for this race (Daylight), or -1 for the player's own choice.
+@export var time_of_day := -1
+## The marbles that race, by index (knockout rounds). Empty = marbles 1..marble_count.
+@export var racers: Array[int] = []
+
+
+## Indices of the marbles that race.
+func field() -> Array[int]:
+	if not racers.is_empty():
+		return racers
+	var out: Array[int] = []
+	for i in marble_count:
+		out.append(i)
+	return out
 
 
 ## Rows of 8 slots the start gate needs for marble_count marbles.

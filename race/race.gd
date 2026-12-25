@@ -5,6 +5,10 @@ extends Node3D
 ## other). When the first marble crosses the line a 10 second window opens; marbles over
 ## the line inside it score points, later ones score nothing.
 ##
+## Two more ways to race share this flow: the Daily Race (DailyRace: the day sets everything
+## but your marble) and Knockout (the last marble of each round goes out; skip_to_end plays
+## the rest out fast once yours has gone).
+##
 ## Marbles start in random lanes. When the window closes the results show, and the next
 ## race (seed + 1) starts after a 10 second countdown unless the player picks another marble.
 ##
@@ -23,6 +27,10 @@ extends Node3D
 ## --names=A,B,... custom marble names (as Race.marble_names; blank keeps the colour)
 ## --pinball (Pinball mode), --pads (show the touch flipper pads on any screen),
 ## --race_speed=N (Race.race_speed)
+## --daily or --daily=YYYY-MM-DD (that day's Daily Race; with --report it isn't counted),
+## --knockout (with --report, every round is played out fast and printed)
+## --after=N race seed N for 20 seconds first (checks that a race doesn't depend on the last one)
+## --material=N what the marbles are made of for this run (Marble.MATERIALS)
 ## --timescale=N (run N times faster, for checking long races)
 ## --time=N time of day for this run (Daylight.NAMES: 0 clock, 1 morning, 2 midday,
 ## 3 golden hour, 4 night, 5 black)
@@ -39,6 +47,11 @@ enum State { SETUP, BUILDING, COUNTDOWN, RACING, FINISHED }
 const POINTS := [10, 8, 6, 5, 4, 3, 2, 1]
 ## Field sizes on the setup page's "Marbles" option.
 const FIELD_SIZES := [4, 8, 16, 32]
+## Knockout: a round ends once only one marble is still rolling, or this many seconds
+## after the first is home (then the one furthest back goes out).
+const KNOCKOUT_WINDOW := 30.0
+## Knockout: how many times faster skip_to_end runs, as far as the device keeps up.
+const SKIP_SPEED := 20.0
 ## With --report, how long to keep going after the window for stragglers.
 const REPORT_TAIL := 120.0
 ## After the results show, the next race (seed + 1) starts after this many seconds.
@@ -113,6 +126,14 @@ const TITLE_SCENE := "res://ui/title.tscn"
 @onready var hud: RaceHud = $HUD
 
 var config := RaceConfig.make(1, 3.0, 0)
+## The setup page's choices, kept aside while a knockout runs on its own config.
+var _menu_config: RaceConfig
+## The knockout being played, or null.
+var knockout: Knockout
+## True while the rest of a knockout plays out fast behind a cover (skip_to_end).
+var skipping := false
+## True when this race is the day's one counted Daily Race try.
+var daily_counts := false
 var layout: TrackLayout
 var flow: TrackFlow
 var marbles: Array[Marble] = []
@@ -161,11 +182,19 @@ var _lead_time := 0.0
 var _autoflip := 0.0
 var _cli := {}
 var _shot_done := false
+## Worlds the renderer still refers to after start_race moves on to a new one: the one this
+## scene opened in (the dropdowns' popup windows hold on to it) and the last race's. Freeing
+## them early prints errors, so they're static, to outlive the scene.
+static var _entry_world: World3D
+static var _last_world: World3D
+## Marbles over the line since the last tick, waiting to be placed (_place_finishers).
+var _crossed: Array[Marble] = []
 var _build_id := 0
 var audio: RaceAudio
 
 
 func _ready() -> void:
+	_entry_world = get_viewport().find_world_3d()
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--"):
 			var kv := arg.substr(2).split("=", true, 1)
@@ -198,7 +227,8 @@ func _ready() -> void:
 		config.pinball = true
 	if _cli.has("pads"):
 		flipper_pads_always = true
-	Marble.use_stats = use_marble_stats
+	if _cli.has("material"):
+		Marble.material_kind = clampi(int(_cli.material), 0, Marble.MATERIALS.size() - 1)
 	if _cli.has("fixed_lanes"):
 		random_start_lanes = false
 	# --report runs ignore the player's saved race options, so they give the same results
@@ -223,6 +253,12 @@ func _ready() -> void:
 		for k in ["standings_dots", "standings_player_bar", "standings_mono_gap", "standings_gap_seconds",
 				"standings_animate", "standings_card", "standings_medals"]:
 			hud.set(k, true)
+	if report_mode:
+		DailyRace.save_enabled = false
+	if GameSettings.open_daily or _cli.has("daily"):
+		GameSettings.open_daily = false
+		var day: String = _cli.get("daily", "1")
+		open_daily(day if DailyRace.is_day(day) else DailyRace.today())
 	if _cli.has("race_speed"):
 		race_speed = clampf(float(_cli.race_speed), 0.25, 4.0)
 	if _cli.has("timescale"):
@@ -241,7 +277,17 @@ func _ready() -> void:
 	hud.setup(self)
 	_apply_graphics()
 	GameSettings.changed.connect(_apply_graphics)
-	if _cli.has("autostart"):
+	GameSettings.changed.connect(_refresh_materials)
+	if _cli.has("knockout"):
+		skipping = report_mode
+		start_knockout()
+	elif _cli.has("autostart"):
+		if _cli.has("after"):
+			var then := config
+			config = RaceConfig.make(int(_cli.after), 1.0)
+			await start_race()
+			await get_tree().create_timer(20.0).timeout
+			config = then
 		start_race()
 	else:
 		hud.show_setup()
@@ -253,7 +299,13 @@ func _ready() -> void:
 ## Builds the track for the current config and lines the marbles up behind the gate.
 func start_race() -> void:
 	_set_race_speed(false)
-	GameSettings.session_seed = config.track_seed
+	if is_daily():
+		daily_counts = not DailyRace.is_done(config.daily_day)
+		config.player_marble = DailyRace.begin(config.daily_day, config.player_marble)
+	else:
+		GameSettings.session_seed = config.track_seed
+	# Marble stats would change the race, so they never count in the Daily Race.
+	Marble.use_stats = use_marble_stats and not is_daily()
 	_apply_graphics()
 	_build_id += 1
 	var my_id := _build_id
@@ -265,6 +317,7 @@ func start_race() -> void:
 	cam.flow = null
 	finish_order.clear()
 	finish_times.clear()
+	_crossed.clear()
 	points.clear()
 	first_finish = -1.0
 	race_time = 0.0
@@ -278,8 +331,17 @@ func start_race() -> void:
 	season_result = {}
 	_take_bet()
 	DebugOverlay.seed_text = str(config.track_seed)
+	flow = null
+	builder.clear()
 	hud.show_building()
 	await get_tree().process_frame
+	if my_id != _build_id:
+		return
+	# A new physics world, now that the last race's nodes are gone. Jolt works through
+	# bodies in the order of their ids, and a used world hands out old ids again, so the same
+	# race would run differently after another one.
+	_last_world = get_viewport().find_world_3d()
+	get_viewport().world_3d = World3D.new()
 	config.flipper_min = pinball_min_spacing
 	config.flipper_max = pinball_max_spacing
 	Flipper.kick_speed = flipper_kick
@@ -287,6 +349,11 @@ func start_race() -> void:
 	Flipper.debug_spikes = _cli.has("report")
 	follow_leader = true
 	layout = TrackGenerator.generate(config)
+	if not layout.ok and knockout != null:
+		# Rare: a knockout just moves on to the next seed.
+		config.track_seed += 1
+		start_race()
+		return
 	if not layout.ok:
 		hud.show_message("Couldn't build a track for seed %d: %s" % [config.track_seed, layout.error])
 		state = State.SETUP
@@ -297,12 +364,12 @@ func start_race() -> void:
 	_spawn_marbles()
 	flow = TrackFlow.new(builder.pieces, marbles, config.track_seed)
 	flow.rule_interval = place_rules_interval
-	flow.pacing = pack_pacing or (GameSettings.pack_pacing and not report_mode)
+	flow.pacing = pack_pacing or (GameSettings.pack_pacing and not report_mode and not is_daily())
 	flow.free_speed_cap = free_speed_cap
 	flow.marble_reset.connect(_on_marble_reset)
 	audio.attach(marbles, builder.pieces)
 	cam.setup(flow, layout.bounds())
-	_watch(config.player_marble)
+	_watch(my_marble())
 	var finish: TrackPiece = builder.pieces[builder.pieces.size() - 1]
 	(finish.get_node("FinishLine") as Area3D).body_entered.connect(_on_finish_line)
 	countdown = countdown_time
@@ -321,15 +388,16 @@ func _clear_marbles() -> void:
 
 func _spawn_marbles() -> void:
 	var start := builder.pieces[0]
-	var n := config.marble_count
+	var racers := config.field()
+	var n := racers.size()
 	# Start slots, front row first. Random (repeatable per seed in --report runs) or, with
-	# random_start_lanes off, marble i in slot i.
+	# random_start_lanes off, marble i in slot i. The Daily Race's lanes come from its seed.
 	var slots := []
 	for k in maxi(n, ObstacleBuilder.START_LANES):
 		slots.append(k)
-	if random_start_lanes:
+	if random_start_lanes or is_daily():
 		var rng := RandomNumberGenerator.new()
-		if report_mode:
+		if report_mode or is_daily():
 			rng.seed = config.track_seed
 		else:
 			rng.randomize()
@@ -339,7 +407,7 @@ func _spawn_marbles() -> void:
 			slots[i] = slots[j]
 			slots[j] = tmp
 	for i in n:
-		var m := Marble.create(i)
+		var m := Marble.create(racers[i])
 		var marker := start.get_node("Spawn%d" % (int(slots[i]) + 1)) as Marker3D
 		marbles_root.add_child(m)
 		m.global_position = marker.global_position
@@ -370,14 +438,18 @@ func _physics_process(delta: float) -> void:
 			elif ceili(countdown) != whole:
 				audio.countdown_tick()
 		State.RACING, State.FINISHED:
+			_place_finishers()
 			race_time += delta
 			flow.update(delta, true)
 			if state == State.RACING:
-				var window_over := first_finish >= 0.0 and race_time >= first_finish + finish_window
+				var window := KNOCKOUT_WINDOW if knockout != null else finish_window
+				var window_over := first_finish >= 0.0 and race_time >= first_finish + window
+				if knockout != null and finish_order.size() >= marbles.size() - 1:
+					window_over = true
 				var timed_out := race_time > layout.target_time * 3.0 + 60.0
 				if window_over or timed_out:
 					_end_race()
-			elif report_mode:
+			elif report_mode and knockout == null:
 				var tail_over := race_time > maxf(first_finish, 0.0) + finish_window + REPORT_TAIL
 				if finish_order.size() == marbles.size() or tail_over:
 					_finish_report()
@@ -389,7 +461,7 @@ func _physics_process(delta: float) -> void:
 func _process(delta: float) -> void:
 	Marble.update_shadows(marbles, cam.global_position if cam != null else Vector3.ZERO)
 	cam.switch_time = camera_switch_time
-	if config.pinball and follow_leader and flow != null and state >= State.COUNTDOWN:
+	if following_leader() and flow != null and state >= State.COUNTDOWN:
 		var lead := leader()
 		if lead != _lead_candidate:
 			_lead_candidate = lead
@@ -416,9 +488,13 @@ func display_time() -> float:
 	return end_time if end_time >= 0.0 else race_time
 
 
-## Next track: seed + 1, same length and marble.
+## Next track: seed + 1, same length and marble. In a knockout, the next round.
 func next_race() -> void:
 	next_countdown = -1.0
+	if knockout != null:
+		if knockout.is_over():
+			return
+		config.racers = knockout.alive.duplicate()
 	config.track_seed += 1
 	start_race()
 
@@ -429,13 +505,14 @@ func stop_countdown() -> void:
 
 ## Race speed on (from the gate opening) or back to normal.
 func _set_race_speed(on: bool) -> void:
-	var k := race_speed if on else 1.0
+	var k := SKIP_SPEED if skipping else (race_speed if on else 1.0)
 	Engine.time_scale = _base_time_scale * k
 	# time_scale alone stretches each physics step, which changes how marbles bounce. More
 	# steps per second to match keeps every step the same length in race time.
 	Engine.physics_ticks_per_second = roundi(_base_ticks * Engine.time_scale)
 	# Enough physics steps per rendered frame for the faster clock (down to ~20 fps).
-	Engine.max_physics_steps_per_frame = maxi(8, ceili(Engine.time_scale * 3.0))
+	# Skipping runs as fast as it can while the screen still redraws.
+	Engine.max_physics_steps_per_frame = int(SKIP_SPEED) if skipping else maxi(8, ceili(Engine.time_scale * 3.0))
 
 
 func _open_gate() -> void:
@@ -455,8 +532,35 @@ func _open_gate() -> void:
 
 func _on_finish_line(body: Node3D) -> void:
 	var m := body as Marble
-	if m == null or finish_times.has(m.index) or state < State.RACING:
+	if m != null and state >= State.RACING and not finish_times.has(m.index) and not _crossed.has(m):
+		_crossed.append(m)
+
+
+## Places the marbles that reached the line since the last tick. Two in the same tick are
+## told apart by who got there first (how far past the line, over its speed), and a perfect
+## tie goes to the lower number, so the same race always gives the same order.
+func _place_finishers() -> void:
+	if _crossed.is_empty():
 		return
+	if _crossed.size() > 1:
+		var ago := {}
+		for m in _crossed:
+			ago[m] = _since_line(m)
+		_crossed.sort_custom(func(a: Marble, b: Marble) -> bool: return TrackFlow.finished_before(ago[a], a.index, ago[b], b.index))
+	for m in _crossed:
+		_place_finisher(m)
+	_crossed.clear()
+
+
+## Seconds since a marble was level with the finish line (negative: just short of it).
+func _since_line(m: Marble) -> float:
+	var finish: TrackPiece = builder.pieces[builder.pieces.size() - 1]
+	var line := finish.get_node("FinishLine") as Area3D
+	var along := flow.tracker_of(m).tangent
+	return (m.global_position - line.global_position).dot(along) / maxf(m.linear_velocity.dot(along), 0.01)
+
+
+func _place_finisher(m: Marble) -> void:
 	var t := flow.tracker_of(m)
 	t.finished = true
 	finish_times[m.index] = race_time
@@ -464,7 +568,9 @@ func _on_finish_line(body: Node3D) -> void:
 		first_finish = race_time
 	var in_window := race_time <= first_finish + finish_window
 	var place := finish_order.size()
-	if colours_scoring():
+	if knockout != null:
+		points[m.index] = 0
+	elif colours_scoring():
 		# Every place scores: place p of N gets N - p + 1. A marble that finishes after the
 		# race ended keeps the points its place at the end gave it.
 		if not points.has(m.index):
@@ -484,7 +590,12 @@ func _end_race() -> void:
 	_set_race_speed(false)
 	state = State.FINISHED
 	end_time = race_time
-	races_run += 1
+	if knockout != null:
+		_end_round()
+		return
+	# The Daily Race has its own result, so it stays out of the session and season totals.
+	if not is_daily():
+		races_run += 1
 	if colours_scoring():
 		# Marbles still rolling score for the place they hold now.
 		var place := 0
@@ -492,13 +603,17 @@ func _end_race() -> void:
 			place += 1
 			if not points.has(t.marble.index):
 				points[t.marble.index] = marbles.size() - place + 1
-		session_points += int(colour_points().get(config.player_marble, 0))
-	else:
+		if not is_daily():
+			session_points += int(colour_points().get(config.player_marble, 0))
+	elif not is_daily():
 		session_points += int(points.get(my_marble(), 0))
 	_settle_bet()
-	if seasons_enabled and not report_mode:
+	if seasons_enabled and not report_mode and not is_daily():
 		season_result = Betting.add_race(colour_points(), config.player_marble, season_length)
-	if not report_mode:
+	if is_daily():
+		if daily_counts:
+			DailyRace.finish(config.daily_day, daily_text())
+	elif not report_mode:
 		next_countdown = next_race_delay
 	hud.show_results(results())
 	audio.results()
@@ -509,10 +624,127 @@ func _end_race() -> void:
 		get_tree().quit()
 
 
+# --- Daily Race ----------------------------------------------------------------------------
+
+func is_daily() -> bool:
+	return config.daily_day != ""
+
+
+## Sets up a day's Daily Race (the setup page then shows it).
+func open_daily(day: String) -> void:
+	config = DailyRace.config_for(day, clampi(config.player_marble, 0, 7))
+	var tried := DailyRace.record(day)
+	if not tried.is_empty() and not bool(tried.done):
+		config.player_marble = int(tried.marble)
+
+
+## The finished Daily Race as a few lines to share.
+func daily_text() -> String:
+	var mine := {}
+	var rows := results()
+	for row: Dictionary in rows:
+		if row.player:
+			mine = row
+			break
+	var what: String
+	if colours_scoring():
+		what = "Team %s came %s of %d colours with %d points" % [Marble.NAMES[config.player_marble],
+			RaceHud.ordinal(colour_rank(config.player_marble)), colour_table().size(),
+			int(colour_points().get(config.player_marble, 0))]
+	else:
+		var who: String = "Team %s's best marble" % Marble.NAMES[config.player_marble] if colour_teams() else Marble.NAMES[config.player_marble]
+		what = "%s finished %s of %d" % [who, RaceHud.ordinal(int(mine.place)), rows.size()]
+		if float(mine.time) >= 0.0:
+			what += " in %.1fs" % float(mine.time)
+	return "%s Daily Race, %s\n%s\n%s" % [UiStyle.GAME_NAME, DailyRace.day_name(config.daily_day), what, RaceHud.describe(config)]
+
+
+# --- Knockout ------------------------------------------------------------------------------
+
+## Starts a knockout from the setup page's seed and marble.
+func start_knockout() -> void:
+	if _menu_config == null:
+		_menu_config = config
+	config = _menu_config.duplicate() as RaceConfig
+	config.length_minutes = Knockout.LENGTH_MINUTES
+	config.marble_count = Knockout.FIELD
+	config.pinball = false
+	config.colours_count = false
+	knockout = Knockout.new()
+	config.racers = knockout.alive.duplicate()
+	start_race()
+
+
+## True once the player's marble is out of the knockout.
+func is_knocked_out() -> bool:
+	return knockout != null and knockout.out.has(config.player_marble)
+
+
+func _end_round() -> void:
+	var order := flow.standings(finish_order)
+	var loser: int = order[order.size() - 1].marble.index
+	var round_no := knockout.round_number()
+	knockout.knock_out(loser)
+	if report_mode:
+		print("Round %d, seed %d: %s is out" % [round_no, config.track_seed, Marble.name_of(loser)])
+		for t in order:
+			print("    %-7s %6.1fs  %d resets" % [t.marble.marble_name, float(finish_times.get(t.marble.index, -1.0)), t.resets])
+	if knockout.is_over():
+		if report_mode:
+			print("Knockout winner: %s" % Marble.name_of(knockout.champion()))
+			print("RESULT: %s (%d rounds)" % ["PASS" if knockout.out.size() == Knockout.FIELD - 1 else "FAIL", knockout.out.size()])
+			get_tree().quit()
+			return
+		_stop_skipping()
+	elif skipping:
+		hud.show_skipping()
+		next_race()
+		return
+	else:
+		next_countdown = next_race_delay
+	hud.show_results(results())
+	audio.results()
+	if _cli.has("shot_results") and not _shot_done:
+		_shot_done = true
+		_take_shot()
+
+
+## Plays the rest of the knockout out fast behind a cover, then shows who won. The races
+## are really run, so the winner is the one you'd have seen by watching.
+func skip_to_end() -> void:
+	if skipping or not is_knocked_out() or knockout.is_over():
+		return
+	skipping = true
+	audio.muted = true
+	get_viewport().disable_3d = true
+	hud.show_skipping()
+	if state == State.FINISHED:
+		next_race()
+	else:
+		_set_race_speed(true)
+
+
+func _stop_skipping() -> void:
+	skipping = false
+	audio.muted = false
+	get_viewport().disable_3d = false
+	_set_race_speed(false)
+
+
+## Leaves the knockout and puts the setup page's own choices back.
+func _drop_knockout() -> void:
+	_stop_skipping()
+	knockout = null
+	if _menu_config != null:
+		_menu_config.player_marble = config.player_marble
+		config = _menu_config
+		_menu_config = null
+
+
 ## Puts the player's bet on this race (refunding one left on a race that was abandoned).
 func _take_bet() -> void:
 	refund_bet()
-	if betting_enabled and not report_mode and not config.pinball:
+	if betting_enabled and not report_mode and not config.pinball and not is_daily() and knockout == null:
 		bet = Betting.place(bet_marble, bet_choice, bet_top3 and top3_bets_enabled)
 
 
@@ -563,8 +795,12 @@ func is_mine(i: int) -> bool:
 	return i == config.player_marble
 
 
-## The player's marble that counts: theirs, or their colour's best placed one.
+## The player's marble that counts: theirs, or their colour's best placed one. The leader
+## once theirs is knocked out.
 func my_marble() -> int:
+	if is_knocked_out():
+		var lead := leader()
+		return lead if lead >= 0 else marbles[0].index
 	if not colour_teams() or flow == null:
 		return config.player_marble
 	for t in flow.standings(finish_order):
@@ -739,7 +975,8 @@ static func print_report(r: Dictionary) -> void:
 func _player_piece() -> int:
 	if flow == null or marbles.is_empty():
 		return -1
-	var t := flow.tracker_of(marbles[my_marble()])
+	var mine := marble_of(my_marble())
+	var t := flow.tracker_of(mine) if mine != null else null
 	return t.piece if t != null else -1
 
 
@@ -757,7 +994,24 @@ func watch(i: int) -> void:
 	_watch(i)
 
 
-## Pinball mode: back to following the leader.
+## Back to the player's marble, or the leader where the camera follows that instead.
+func watch_mine() -> void:
+	if can_follow_leader():
+		watch_leader()
+	else:
+		watch(my_marble())
+
+
+## Pinball mode, and a knockout the player is out of: the camera can follow the leader.
+func can_follow_leader() -> bool:
+	return config.pinball or is_knocked_out()
+
+
+func following_leader() -> bool:
+	return follow_leader and can_follow_leader()
+
+
+## Back to following the leader.
 func watch_leader() -> void:
 	follow_leader = true
 	var lead := leader()
@@ -768,9 +1022,26 @@ func watch_leader() -> void:
 func _watch(i: int) -> void:
 	if marbles.is_empty():
 		return
-	watched = posmod(i, marbles.size())
-	cam.watch(marbles[watched])
-	hud.on_watch(marbles[watched])
+	var m := marble_of(i)
+	if m == null:
+		return
+	watched = i
+	cam.watch(m)
+	hud.on_watch(m)
+
+
+## The racing marble with this index, or null if it isn't in this race.
+func marble_of(i: int) -> Marble:
+	for m in marbles:
+		if m.index == i:
+			return m
+	return null
+
+
+## Watches the marble step places on from the watched one, in number order.
+func watch_step(step: int) -> void:
+	if not marbles.is_empty():
+		watch(marbles[posmod(marbles.find(marble_of(watched)) + step, marbles.size())].index)
 
 
 ## Fires the left (-1) or right (1) flippers in every bay the player's marble hasn't
@@ -805,38 +1076,62 @@ func _unhandled_input(event: InputEvent) -> void:
 		else:
 			back_to_setup()
 		return
-	if state == State.SETUP:
+	if state == State.SETUP or skipping:
 		return
 	if k >= KEY_1 and k <= KEY_8:
 		watch(k - KEY_1)
 	elif k == KEY_TAB:
-		watch(watched + (-1 if event.shift_pressed else 1))
+		watch_step(-1 if event.shift_pressed else 1)
 	elif config.pinball and (k == KEY_A or k == KEY_D):
 		pass
 	elif k == KEY_LEFT or k == KEY_A:
-		watch(watched - 1)
+		watch_step(-1)
 	elif k == KEY_RIGHT or k == KEY_D:
-		watch(watched + 1)
+		watch_step(1)
 	elif k == KEY_SPACE:
-		if config.pinball:
-			watch_leader()
-		else:
-			watch(my_marble())
+		watch_mine()
 	elif k == KEY_O:
 		cam.toggle_overview()
 	elif k == KEY_R and state >= State.COUNTDOWN:
-		next_countdown = -1.0
-		start_race()
+		race_again()
 	elif k == KEY_N and state == State.FINISHED:
-		next_countdown = -1.0
-		config.track_seed = randi() % 1000000
-		start_race()
+		random_race()
 	elif k == KEY_H and state == State.FINISHED:
 		hud.toggle_results()
 
 
+## Races the same track again. A knockout starts over, and only once it's finished: a round
+## can't be run again.
+func race_again() -> void:
+	if knockout != null and not knockout.is_over():
+		return
+	next_countdown = -1.0
+	if knockout != null:
+		start_knockout()
+	else:
+		start_race()
+
+
+## A race, or a whole new knockout, on a random track. The Daily Race has only its own.
+func random_race() -> void:
+	if is_daily() or (knockout != null and not knockout.is_over()):
+		return
+	next_countdown = -1.0
+	if knockout != null:
+		_menu_config.track_seed = randi() % 1000000
+		start_knockout()
+	else:
+		config.track_seed = randi() % 1000000
+		start_race()
+
+
 ## Leaves the race (if one is on) and shows the setup panel.
 func back_to_setup() -> void:
+	_drop_knockout()
+	if is_daily():
+		# Midnight may have passed: show the day it is now.
+		open_daily(DailyRace.today())
+	_apply_graphics()
 	_set_race_speed(false)
 	refund_bet()
 	_build_id += 1
@@ -851,6 +1146,7 @@ func back_to_setup() -> void:
 
 
 func go_to_title() -> void:
+	_drop_knockout()
 	_set_race_speed(false)
 	refund_bet()
 	get_tree().change_scene_to_file(TITLE_SCENE)
@@ -858,7 +1154,13 @@ func go_to_title() -> void:
 
 ## Graphics quality from the Options screen (GameSettings).
 func _apply_graphics() -> void:
-	GameSettings.apply_scene(get_viewport(), ($WorldEnvironment as WorldEnvironment).environment, $Sun as DirectionalLight3D)
+	GameSettings.apply_scene(get_viewport(), ($WorldEnvironment as WorldEnvironment).environment, $Sun as DirectionalLight3D,
+			config.time_of_day)
+
+
+func _refresh_materials() -> void:
+	for m in marbles:
+		m.refresh_material()
 
 
 func _take_shot() -> void:

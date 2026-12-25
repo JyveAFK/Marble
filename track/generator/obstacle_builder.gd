@@ -139,8 +139,8 @@ static func _board(kind: String, rng: RandomNumberGenerator) -> PieceSpec:
 		count = rng.randi_range(1, 5)
 		spacing = rng.randf_range(2.6, 3.4)
 		alpha = deg_to_rad(rng.randf_range(25.0, 35.0))
-		ls = (2.0 * bh - 1.5) / cos(alpha)
-		lb = maxf(4.0, 0.8 + float(count - 1) * spacing + ls * sin(alpha) + 0.8)
+		ls = (2.0 * bh - 1.5) / TrackMath.cos(alpha)
+		lb = maxf(4.0, 0.8 + float(count - 1) * spacing + ls * TrackMath.sin(alpha) + 0.8)
 	var g_board := deg_to_rad(rng.randf_range(12.0, 18.0) if kind == "peg_board" else rng.randf_range(10.0, 14.0))
 	var segs_hw := [[4.5, HW], [lb + 3.0, bh], [4.5, HW]]
 	var segs_g := [[4.5, base], [lb + 3.0, g_board], [4.5, base]]
@@ -188,10 +188,10 @@ static func _board(kind: String, rng: RandomNumberGenerator) -> PieceSpec:
 		var side := -1.0 if rng.randf() < 0.5 else 1.0
 		var s := b0 + 0.8
 		for i in count:
-			var sc := s + ls * 0.5 * sin(alpha)
+			var sc := s + ls * 0.5 * TrackMath.sin(alpha)
 			var f := spec.path.sample(sc)
 			var inward: Vector3 = -f.right * side
-			var d: Vector3 = (inward * cos(alpha) + f.tangent * sin(alpha)).normalized()
+			var d: Vector3 = (inward * TrackMath.cos(alpha) + f.tangent * TrackMath.sin(alpha)).normalized()
 			var u: Vector3 = f.up
 			var center: Vector3 = f.pos + f.right * side * bh + d * ls * 0.5 + u * 0.2
 			spec.add_box(Transform3D(Basis(d, u, d.cross(u)), center), Vector3(ls, 0.4, 0.1), "diverter", "diverter")
@@ -299,11 +299,11 @@ static func _flipper_bay(rng: RandomNumberGenerator) -> PieceSpec:
 	var s_pivot := 6.0 + lb - 0.4
 	var rest := deg_to_rad(FLIPPER_REST_DEG)
 	var reach := bh - 0.2 - FLIPPER_GAP
-	var arm := reach / cos(rest)
+	var arm := reach / TrackMath.cos(rest)
 	var items := []
 	var sides := []
 	for side: float in [-1.0, 1.0]:
-		var frame := spec.path.xform_at(s_pivot - arm * sin(rest))
+		var frame := spec.path.xform_at(s_pivot - arm * TrackMath.sin(rest))
 		items.append(frame.translated_local(Vector3(0, 0, side * (bh - 0.2))))
 		sides.append(side)
 	spec.parts.append({"type": "flippers", "items": items, "sides": sides, "length": arm,
@@ -393,7 +393,7 @@ static func _staggered_gates(rng: RandomNumberGenerator) -> PieceSpec:
 		chokes.append(rng.randf() < 0.4 and i < gates - 1)
 		side = -side
 	# The deepest a V can reach back from its opening, so gates and chokepoints never overlap.
-	var max_depth := (2.0 * bh) * tan(slant)
+	var max_depth := (2.0 * bh) * TrackMath.tan(slant)
 	var first := 4.5 + max_depth
 	var at := [first]
 	for i in range(1, gates):
@@ -416,7 +416,7 @@ static func _staggered_gates(rng: RandomNumberGenerator) -> PieceSpec:
 			var span := absf(wall_side * bh - edge)
 			if span < 0.15:
 				continue
-			var depth := span * tan(slant)
+			var depth := span * TrackMath.tan(slant)
 			var a := spec.path.xform_at(sg - depth).origin + spec.path.xform_at(sg - depth).basis.z * (wall_side * bh)
 			var b := spec.path.xform_at(sg).origin + spec.path.xform_at(sg).basis.z * edge
 			var f := spec.path.xform_at((sg - depth * 0.5))
@@ -518,7 +518,7 @@ static func _stairs(rng: RandomNumberGenerator) -> PieceSpec:
 	spec.finish_local(0.0)
 	spec.est_time = spec.length / TrackConst.SPEED_CURVE + 0.5
 	spec.camera_hint = "side"
-	spec.params = {"steps": steps, "drop_per_step": riser * sin(g_riser)}
+	spec.params = {"steps": steps, "drop_per_step": riser * TrackMath.sin(g_riser)}
 	return spec
 
 
@@ -535,9 +535,9 @@ static func _wavy(rng: RandomNumberGenerator) -> PieceSpec:
 	var amp := deg_to_rad(rng.randf_range(4.0, 10.0))
 	var spec := PieceSpec.new()
 	spec.path = CurveBuilder.integrate(Vector3.ZERO, 0.0, length,
-		func(s: float) -> float: return k0 * sin(TAU * waves * s / length),
-		func(s: float) -> float: return base + amp * 0.5 * (1.0 - cos(TAU * bumps * s / length)),
-		func(s: float) -> float: return bmax * sin(TAU * waves * s / length),
+		func(s: float) -> float: return k0 * TrackMath.sin(TAU * waves * s / length),
+		func(s: float) -> float: return base + amp * 0.5 * (1.0 - TrackMath.cos(TAU * bumps * s / length)),
+		func(s: float) -> float: return bmax * TrackMath.sin(TAU * waves * s / length),
 		_const(HW))
 	spec.add_channel(spec.path, "wavy_channel")
 	spec.finish_local(TrackConst.heading_of(spec.path.tangents[spec.path.size() - 1]))
@@ -571,12 +571,12 @@ static func _s_shape(kind: String, rng: RandomNumberGenerator) -> PieceSpec:
 		amp = deg_to_rad(rng.randf_range(4.0, 8.0))
 	var peak := deg_to_rad(rng.randf_range(TrackConst.BASE_GRADE_DEG, TrackConst.BASE_GRADE_DEG + 2.0))
 	var curv := func(s: float) -> float:
-		return dir * k0 * sin(TAU * s / length) + kw * sin(TAU * waves * s / length)
+		return dir * k0 * TrackMath.sin(TAU * s / length) + kw * TrackMath.sin(TAU * waves * s / length)
 	var grade := func(s: float) -> float:
 		var g := base + (peak - base) * TrackConst.plateau(s / length, 0.25)
-		return g + amp * 0.5 * (1.0 - cos(TAU * bumps * s / length))
+		return g + amp * 0.5 * (1.0 - TrackMath.cos(TAU * bumps * s / length))
 	var bank := func(s: float) -> float:
-		return dir * bmax * sin(TAU * s / length) + bw * sin(TAU * waves * s / length)
+		return dir * bmax * TrackMath.sin(TAU * s / length) + bw * TrackMath.sin(TAU * waves * s / length)
 	var spec := PieceSpec.new()
 	spec.path = CurveBuilder.integrate(Vector3.ZERO, 0.0, length, curv, grade, bank, _const(HW))
 	spec.add_channel(spec.path, kind)
@@ -607,7 +607,7 @@ static func _funnel(rng: RandomNumberGenerator, dish := false) -> PieceSpec:
 	# Seconds the pack laps the bowl near the rim before spiralling in (TrackFlow).
 	var circle_time := rng.randf_range(14.0, 20.0) if dish else rng.randf_range(9.0, 14.0)
 	var gf := deg_to_rad(rng.randf_range(TrackConst.BASE_GRADE_DEG - 0.4, TrackConst.BASE_GRADE_DEG + 0.6))
-	var tg := tan(gf)
+	var tg := TrackMath.tan(gf)
 	var c := tg / sqrt(k * k - tg * tg)
 	var rh := 0.6
 	var re := 0.85
@@ -615,8 +615,8 @@ static func _funnel(rng: RandomNumberGenerator, dish := false) -> PieceSpec:
 	var lc := 4.5
 	var chute := _straight(Vector3.ZERO, 0.0, lc, _const(g), _const(HW))
 	var e := chute.last()
-	var psi0 := -atan(c)
-	var e_dir := Vector3(sin(psi0), 0.0, -cos(psi0))
+	var psi0 := -TrackMath.atan(c)
+	var e_dir := Vector3(TrackMath.sin(psi0), 0.0, -TrackMath.cos(psi0))
 	var y0 := e.y - FUNNEL_DROP
 	var center := Vector3(e.x - e_dir.x * rp, y0, e.z - e_dir.z * rp)
 
@@ -627,10 +627,10 @@ static func _funnel(rng: RandomNumberGenerator, dish := false) -> PieceSpec:
 	while true:
 		psi += TrackConst.SAMPLE_STEP / (r * sqrt(1.0 + c * c))
 		arc += TrackConst.SAMPLE_STEP
-		r = rp * exp(-c * (psi - psi0))
+		r = rp * TrackMath.exp(-c * (psi - psi0))
 		if r <= re:
 			break
-		var p := center + Vector3(sin(psi), 0.0, -cos(psi)) * r
+		var p := center + Vector3(TrackMath.sin(psi), 0.0, -TrackMath.cos(psi)) * r
 		# The centerline eases down the drop over the first couple of metres (the
 		# marble itself falls; this only keeps the path's tangent from going vertical).
 		p.y = y0 - k * (rp - r) + FUNNEL_DROP * maxf(0.0, 1.0 - arc / 2.0)
@@ -665,13 +665,13 @@ static func _funnel(rng: RandomNumberGenerator, dish := false) -> PieceSpec:
 		var rel_w := Vector2(wall_pt.x - center.x, wall_pt.z - center.z)
 		if rel_w.length() < rim:
 			split_s = chute.distances()[i]
-			gap_from = rel_w.angle()
+			gap_from = TrackMath.atan2(rel_w.y, rel_w.x)
 			break
 	if split_s > 0.3:
 		spec.add_channel(chute.slice(0.0, split_s), "track")
 	if split_s < lc - 0.1:
 		spec.add_channel(chute.slice(split_s, lc), "track", true, false)
-	var gap_to := Vector2(e.x - center.x, e.z - center.z).angle()
+	var gap_to := TrackMath.atan2(e.z - center.z, e.x - center.x)
 	spec.parts.append({"type": "funnel", "center": center, "rim_radius": rim, "path_radius": rp,
 		"hole_radius": rh, "slope": k, "rim_y": y0, "mouth_y": e.y, "ring_slope": FUNNEL_RING_SLOPE,
 		"gap_from": gap_from, "gap_to": gap_to,
@@ -775,7 +775,8 @@ static func _multi_route(kind: String, rng: RandomNumberGenerator) -> PieceSpec:
 			var z := z0
 			if z1 != z0:
 				z += (z1 - z0) * TrackConst.sstep((x - ls) / lm)
-			z += side * float(bulge[i]) * pow(sin(PI * x / lx), 2.0)
+			var swell := TrackMath.sin(PI * x / lx)
+			z += side * float(bulge[i]) * swell * swell
 			var p2 := Vector2(x, z)
 			if j > 0:
 				acc += p2.distance_to(pts[j - 1])
@@ -784,7 +785,7 @@ static func _multi_route(kind: String, rng: RandomNumberGenerator) -> PieceSpec:
 		shapes.append([pts, arc])
 		lengths.append(acc)
 	var lmax: float = lengths.max()
-	var d_lin := lmax * tan(base + deg_to_rad(0.8))
+	var d_lin := lmax * TrackMath.tan(base + deg_to_rad(0.8))
 	var k_steps: int = ns[0] + ne[0]
 	var total_drop := d_lin + hc * k_steps
 	var route_sections := []

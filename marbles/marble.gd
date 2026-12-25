@@ -247,7 +247,22 @@ const LOOKS := [
 	["banded", "metallic"], ["solid", "matte"], ["striped", "metallic"], ["banded", "glossy"],
 ]
 
+## What every marble is made of, looks only (setup page "Material", saved in GameSettings).
+## Colours, patterns and numbers stay; Classic uses each marble's own finish above.
+const MATERIALS := ["Classic", "Glass", "Steel", "Wood", "Radioactive"]
+enum { CLASSIC, GLASS, STEEL, WOOD, RADIOACTIVE }
+## Surface settings per material, in place of the marble's own finish.
+const MATERIAL_FINISHES := {
+	GLASS: {"metallic": 0.0, "roughness": 0.04, "specular": 0.9, "sheen": 0.3},
+	STEEL: {"metallic": 0.6, "roughness": 0.24, "specular": 0.6, "sheen": 0.5},
+	WOOD: {"metallic": 0.0, "roughness": 0.55, "specular": 0.35, "sheen": 0.08},
+	RADIOACTIVE: {"metallic": 0.0, "roughness": 0.35, "specular": 0.4, "sheen": 0.0},
+}
+static var material_kind := CLASSIC
+
 static var _shader: Shader
+## Glass is see-through, which needs a shader of its own (same code, see marble_look.gdshaderinc).
+static var _glass_shader: Shader
 
 ## M6 marble stats, 1-5 each, every marble's adding up to 12 so none is simply better:
 ## [speed, acceleration, weight, bounce]. Each point away from 3 is a small nudge (see
@@ -294,19 +309,27 @@ func accel_factor() -> float:
 	return 1.0 + float(stat(1) - 3) * ACCEL_PER_POINT
 
 
-## A material for one marble, from the one shared marble shader.
+## A material for one marble, from the shared marble shader, in the material picked
+## (material_kind).
 static func make_material(c: Color, p_style := "solid", p_finish := "glossy", p_number := 0) -> ShaderMaterial:
 	if _shader == null:
 		_shader = load("res://marbles/marble.gdshader") as Shader
+		_glass_shader = load("res://marbles/marble_glass.gdshader") as Shader
 	var m := ShaderMaterial.new()
-	m.shader = _shader
+	m.shader = _glass_shader if material_kind == GLASS else _shader
+	m.set_shader_parameter("kind", material_kind)
 	m.set_shader_parameter("base_color", c)
 	m.set_shader_parameter("style", maxi(STYLES.find(p_style), 0))
 	m.set_shader_parameter("number", p_number)
-	var f: Dictionary = FINISHES.get(p_finish, FINISHES.glossy)
+	var f: Dictionary = MATERIAL_FINISHES.get(material_kind, FINISHES.get(p_finish, FINISHES.glossy))
 	for key: String in f:
 		m.set_shader_parameter(key, f[key])
 	return m
+
+
+## Redraws the marble in the material picked now.
+func refresh_material() -> void:
+	($Mesh as MeshInstance3D).material_override = make_material(color, style, finish, number)
 
 
 ## Teleports the marble (checkpoint resets), keeping interpolation from smearing it.

@@ -12,6 +12,8 @@ const END_STATS := [
 	["top_speed", Glyph.Kind.SPEED, "Top speed"], ["overtakes", Glyph.Kind.OVERTAKE, "Marbles passed"],
 	["overtaken", Glyph.Kind.OVERTAKEN, "Times passed"], ["spins", Glyph.Kind.SPIN, "Spins"],
 ]
+## The setup page's Mode choices.
+const MODE_KNOCKOUT := 2
 ## Shown while the track is being built.
 const LOADING_IMAGE := "res://LuvDGodot.png"
 
@@ -54,6 +56,17 @@ var _stat_pips: Array = []
 var _options: OptionsMenu
 var _seed_edit: LineEdit
 var _length_opt: OptionButton
+var _material_opt: OptionButton
+## Setup rows that a knockout or the Daily Race sets itself.
+var _length_cells: Array[Control] = []
+var _setup_card: Control
+## The Daily Race's own setup card, shown instead of _setup_card.
+var _daily_card: Control
+var _daily_title: Label
+var _daily_info: Label
+var _daily_note: Label
+var _daily_copy: Button
+var _start_button: Button
 var _picked := 0
 var _standings: Control
 var _standings_panel: PanelContainer
@@ -96,6 +109,18 @@ var _score_label: Label
 var _total_label: Label
 var _stat_values := {}
 var _again_button: Button
+## End card buttons and rows that only some kinds of race use.
+var _next_button: Button
+var _random_button: Button
+var _marble_button: Button
+var _skip_button: Button
+var _copy_button: Button
+var _stats_box: Control
+var _hint: Label
+var _watch_skip: Button
+## Covers the screen while a knockout is skipped to its end.
+var _skip_cover: Control
+var _skip_list: Label
 var _results_grid: GridContainer
 var _next_label: Label
 var _stop_button: Button
@@ -110,6 +135,7 @@ func setup(p_race: Race) -> void:
 	_make_race_ui()
 	_make_results()
 	_make_loading()
+	_make_skip_cover()
 	_message = _label(22)
 	_message.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	_message.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -203,6 +229,7 @@ func _make_setup() -> void:
 	var card_row := CenterContainer.new()
 	page.add_child(card_row)
 	var card := UiStyle.card()
+	_setup_card = card
 	card_row.add_child(card)
 	var grid := GridContainer.new()
 	grid.columns = 2
@@ -218,23 +245,32 @@ func _make_setup() -> void:
 	_seed_edit.add_theme_font_size_override("font_size", 20)
 	seed_row.add_child(_seed_edit)
 	seed_row.add_child(UiStyle.icon_button(Glyph.Kind.DICE, "Random seed", "", _random_seed))
-	grid.add_child(UiStyle.label("Route", 20, UiStyle.INK_DIM))
+	var route_l := UiStyle.label("Route", 20, UiStyle.INK_DIM)
+	grid.add_child(route_l)
 	_length_opt = OptionButton.new()
 	_length_opt.custom_minimum_size = Vector2(0, 44)
 	_length_opt.add_theme_font_size_override("font_size", 20)
 	for label in LENGTH_NAMES:
 		_length_opt.add_item(label)
 	grid.add_child(_length_opt)
+	_length_cells = [route_l, _length_opt]
 	grid.add_child(UiStyle.label("Time of day", 20, UiStyle.INK_DIM))
 	_time_opt = OptionsMenu.time_picker()
 	_time_opt.custom_minimum_size = Vector2(0, 44)
 	_time_opt.add_theme_font_size_override("font_size", 20)
-	grid.add_child(_time_opt)
+	_time_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var look_row := HBoxContainer.new()
+	look_row.add_theme_constant_override("separation", 8)
+	look_row.add_child(_time_opt)
+	look_row.add_child(UiStyle.label("Marbles made of", 20, UiStyle.INK_DIM))
+	_material_opt = _make_material_opt()
+	look_row.add_child(_material_opt)
+	grid.add_child(look_row)
 	grid.add_child(UiStyle.label("Mode", 20, UiStyle.INK_DIM))
-	_mode_opt = _small_option(["Race", "Pinball (A / D flippers)"])
+	_mode_opt = _small_option(["Race", "Pinball (A / D flippers)", "Knockout (last one out)"])
 	_mode_opt.custom_minimum_size = Vector2(0, 44)
 	_mode_opt.add_theme_font_size_override("font_size", 20)
-	_mode_opt.item_selected.connect(func(_i: int) -> void: _update_bet_row())
+	_mode_opt.item_selected.connect(func(_i: int) -> void: _update_mode())
 	# Mode and the Marbles option share a row, so the setup page still fits 720p.
 	var mode_row := HBoxContainer.new()
 	mode_row.add_theme_constant_override("separation", 8)
@@ -271,6 +307,8 @@ func _make_setup() -> void:
 	_coins_label = UiStyle.label("", 18, UiStyle.ACCENT)
 	_coins_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	bet_row.add_child(_coins_label)
+
+	card_row.add_child(_make_daily_card())
 
 	var pl := UiStyle.label("Pick your marble", 22)
 	_pick_title = pl
@@ -314,6 +352,7 @@ func _make_setup() -> void:
 	buttons.add_child(UiStyle.icon_button(Glyph.Kind.GEAR, "Options", "Options", _show_options))
 	var go := UiStyle.text_button("Start race", _on_start, true, 26, 84.0)
 	go.custom_minimum_size.x = 340
+	_start_button = go
 	buttons.add_child(go)
 	buttons.add_child(UiStyle.icon_button(Glyph.Kind.HOME, "Title screen", "Title", func() -> void: race.go_to_title()))
 	var dbg := UiStyle.text_button("Track overview", func() -> void: get_tree().change_scene_to_file("res://ui/track_debug.tscn"), false, 13, 30.0)
@@ -347,6 +386,7 @@ func _hide_options() -> void:
 	_options.visible = false
 	_setup.visible = true
 	_time_opt.select(GameSettings.time_of_day)
+	_material_opt.select(GameSettings.marble_material)
 
 
 func _pick(i: int) -> void:
@@ -355,9 +395,12 @@ func _pick(i: int) -> void:
 	if _picker.colour_only:
 		var team := _field_size() / Marble.NAMES.size()
 		_picked_label.text = "Team %s  (%d marbles, %s)" % [Marble.NAMES[i], team,
-				"every place scores" if _score_opt.selected == 1 else "best one scores"]
+				"every place scores" if _colours_count() else "best one scores"]
 	else:
-		_picked_label.text = "%d %s  (%s %s)" % [i + 1, Marble.name_of(i), Marble.LOOKS[i][1], Marble.LOOKS[i][0]]
+		var finish: String = Marble.LOOKS[i][1]
+		if GameSettings.marble_material != Marble.CLASSIC:
+			finish = (Marble.MATERIALS[GameSettings.marble_material] as String).to_lower()
+		_picked_label.text = "%d %s  (%s %s)" % [i + 1, Marble.name_of(i), finish, Marble.LOOKS[i][0]]
 	_picked_label.add_theme_color_override("font_color", (Marble.COLORS[i] as Color).lightened(0.3))
 	var c: Color = Marble.COLORS[i]
 	for k in _stat_pips.size():
@@ -375,7 +418,14 @@ func _pick(i: int) -> void:
 
 func show_setup() -> void:
 	_hide_all()
+	_skip_cover.visible = false
 	var c: RaceConfig = race.config
+	var daily := race.is_daily()
+	_setup_card.visible = not daily
+	_daily_card.visible = daily
+	_material_opt.select(GameSettings.marble_material)
+	_picker.selectable = true
+	_start_button.text = "Start race"
 	_seed_edit.text = str(c.track_seed)
 	_length_opt.select(maxi(0, LENGTHS.find(c.length_minutes)))
 	_pick(c.player_marble)
@@ -392,8 +442,9 @@ func show_setup() -> void:
 		k = _field_opt.item_count - 1
 	_field_opt.select(k)
 	_score_opt.select(1 if c.colours_count else 0)
-	_update_field()
-	_update_bet_row()
+	_update_mode()
+	if daily:
+		_show_daily()
 	_bet_kind.visible = race.top3_bets_enabled
 	if race.betting_enabled:
 		_bet_marble.select(race.bet_marble)
@@ -403,8 +454,100 @@ func show_setup() -> void:
 	_setup.visible = true
 
 
+## Fits the setup page to the mode: a knockout sets its own route and marbles.
+func _update_mode() -> void:
+	var knock := _mode_opt.selected == MODE_KNOCKOUT and not race.is_daily()
+	for cell in _length_cells:
+		cell.visible = not knock
+	_field_opt.visible = not knock
+	_update_field()
+	_update_bet_row()
+
+
+func _make_material_opt() -> OptionButton:
+	var o := _small_option(Marble.MATERIALS)
+	o.custom_minimum_size = Vector2(0, 44)
+	o.add_theme_font_size_override("font_size", 20)
+	o.tooltip_text = "What every marble is made of. Looks only: they all roll the same."
+	o.select(GameSettings.marble_material)
+	o.item_selected.connect(func(i: int) -> void:
+		GameSettings.set_option("marble_material", i)
+		_pick(_picked))
+	return o
+
+
+## The Daily Race's card: today's setup, the result once it's been raced, and the time left.
+func _make_daily_card() -> Control:
+	var card := UiStyle.card()
+	card.custom_minimum_size = Vector2(620, 0)
+	_daily_card = card
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	card.add_child(v)
+	_daily_title = UiStyle.label("", 28, UiStyle.ACCENT)
+	_daily_info = UiStyle.label("", 20)
+	_daily_note = UiStyle.label("", 17, UiStyle.INK_DIM)
+	for l: Label in [_daily_title, _daily_info, _daily_note]:
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(l)
+	_daily_copy = UiStyle.text_button("Copy result", _copy_daily.bind(null), false, 18, 44.0)
+	_daily_copy.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	v.add_child(_daily_copy)
+	return card
+
+
+## Fills in the Daily Race card. A try that was started but not finished keeps its marble.
+func _show_daily() -> void:
+	var c: RaceConfig = race.config
+	var tried := DailyRace.record(c.daily_day)
+	var done := DailyRace.is_done(c.daily_day)
+	_daily_title.text = "Daily Race, " + DailyRace.day_name(c.daily_day)
+	_daily_copy.visible = done
+	_daily_copy.text = "Copy result"
+	if done:
+		# The shared text without its first line, which is this card's title.
+		_daily_info.text = str(tried.text).substr(str(tried.text).find("\n") + 1)
+		_start_button.text = "Race it again"
+	else:
+		_daily_info.text = describe(c)
+		if c.marble_count > Marble.NAMES.size():
+			_daily_info.text += "\n" + ("Every marble of your colour scores" if c.colours_count else "Your colour's best marble counts")
+		_picker.selectable = tried.is_empty()
+	_refresh_daily_note()
+
+
+func _refresh_daily_note() -> void:
+	var day: String = race.config.daily_day
+	var left := DailyRace.seconds_left()
+	var next := "Next one in %dh %02dm." % [floori(left / 3600.0), floori(left / 60.0) % 60]
+	if DailyRace.is_done(day):
+		_daily_note.text = "Racing it again is just for fun and won't count. " + next
+	elif not DailyRace.record(day).is_empty():
+		_daily_note.text = "You've started today's race, so your pick is locked in. " + next
+	else:
+		_daily_note.text = "Same race for everyone, one counted try a day. " + next
+
+
+## Puts the day's counted result on the clipboard. button shows that it worked.
+func _copy_daily(button: Button) -> void:
+	DisplayServer.clipboard_set(str(DailyRace.record(race.config.daily_day).get("text", "")))
+	if button == null:
+		button = _daily_copy
+	button.text = "Copied"
+
+
+## A race's setup in a few words: "Short route, 8 marbles, Golden hour".
+static func describe(c: RaceConfig) -> String:
+	var out := "%s, %d marbles" % [LENGTH_NAMES[maxi(0, LENGTHS.find(c.length_minutes))], c.marble_count]
+	return out if c.time_of_day < 0 else "%s, %s" % [out, (Daylight.NAMES[c.time_of_day] as String).to_lower()]
+
+
 ## Marbles picked on the setup page.
 func _field_size() -> int:
+	if race.is_daily():
+		return race.config.marble_count
+	if _mode_opt.selected == MODE_KNOCKOUT:
+		return Knockout.FIELD
 	var text := _field_opt.get_item_text(maxi(0, _field_opt.selected))
 	return clampi(int(text.get_slice(" ", 0)), 2, Marble.MAX_MARBLES)
 
@@ -427,7 +570,11 @@ func _update_field() -> void:
 		_bet_marble.select(_picked)
 
 
-## The bet row shows only when betting is on, and never in Pinball mode.
+func _colours_count() -> bool:
+	return race.config.colours_count if race.is_daily() else _score_opt.selected == 1
+
+
+## The bet row shows only when betting is on, and only for ordinary races.
 func _update_bet_row() -> void:
 	for cell in _bet_cells:
 		cell.visible = race.betting_enabled and _mode_opt.selected == 0
@@ -435,9 +582,18 @@ func _update_bet_row() -> void:
 
 func _on_start() -> void:
 	var c: RaceConfig = race.config
+	c.player_marble = _picked
+	if race.is_daily():
+		if c.daily_day != DailyRace.today():
+			# Midnight passed while the page was up.
+			race.open_daily(DailyRace.today())
+		race.start_race()
+		return
 	c.track_seed = RaceConfig.seed_from_text(_seed_edit.text if _seed_edit.text != "" else "1")
 	c.length_minutes = LENGTHS[_length_opt.selected]
-	c.player_marble = _picked
+	if _mode_opt.selected == MODE_KNOCKOUT:
+		race.start_knockout()
+		return
 	c.pinball = _mode_opt.selected == 1
 	c.marble_count = _field_size()
 	c.colours_count = _score_opt.selected == 1
@@ -494,13 +650,13 @@ func _make_race_ui() -> void:
 	_watch_bar.offset_bottom = -12
 	_watch_bar.alignment = BoxContainer.ALIGNMENT_CENTER
 	add_child(_watch_bar)
-	_watch_bar.add_child(_button("<", func() -> void: race.watch(race.watched - 1)))
+	_watch_bar.add_child(_button("<", func() -> void: race.watch_step(-1)))
 	_watch_label = _label(20)
 	_watch_label.custom_minimum_size = Vector2(220, 0)
 	_watch_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_watch_bar.add_child(_watch_label)
-	_watch_bar.add_child(_button(">", func() -> void: race.watch(race.watched + 1)))
-	_watch_bar.add_child(_button("Mine", func() -> void: race.watch(race.my_marble())))
+	_watch_bar.add_child(_button(">", func() -> void: race.watch_step(1)))
+	_watch_bar.add_child(_button("Mine", func() -> void: race.watch_mine()))
 	_watch_bar.add_child(_button("Leader", func() -> void: race.watch_leader()))
 	_flip_icon = FlipperIcon.new()
 	_flip_icon.custom_minimum_size = Vector2(120, 56)
@@ -514,6 +670,8 @@ func _make_race_ui() -> void:
 	_flip_icon.visible = false
 	add_child(_flip_icon)
 	_watch_bar.add_child(_button("Overview", func() -> void: race.cam.toggle_overview()))
+	_watch_skip = _button("Skip to end", func() -> void: race.skip_to_end())
+	_watch_bar.add_child(_watch_skip)
 	for side: float in [-1.0, 1.0]:
 		var pad := FlipperPad.new()
 		pad.side = side
@@ -586,7 +744,10 @@ func show_race() -> void:
 		pad.visible = race.show_flipper_pads()
 	for b in _watch_bar.get_children():
 		if b is Button and (b as Button).text == "Leader":
-			b.visible = race.config.pinball
+			b.visible = race.can_follow_leader()
+		elif b is Button and (b as Button).text == "Mine":
+			b.visible = not race.is_knocked_out()
+	_watch_skip.visible = race.is_knocked_out()
 	_leader_trail.clear()
 	# One row per marble in this race (made on first use), the rest hidden.
 	var racing := {}
@@ -603,16 +764,23 @@ func show_race() -> void:
 
 func on_watch(m: Marble) -> void:
 	var mine: bool = race.is_mine(m.index)
-	var what := "Leader" if race.config.pinball and race.follow_leader else "Watching"
+	var what := "Leader" if race.following_leader() else "Watching"
 	_watch_label.text = "%s %s%s" % [what, m.marble_name, " (yours)" if mine else ""]
 	_watch_label.add_theme_color_override("font_color", m.color.lightened(0.3))
 
 
 func on_finished(m: Marble, place: int, time: float, pts: int, first_mine := false) -> void:
-	if place == 1:
+	if race.knockout != null:
+		if place == race.marbles.size():
+			return
+		if first_mine:
+			_show_toast("%s is home %s and safe" % [m.marble_name, ordinal(place)])
+		elif place == 1:
+			_show_toast("%s is home first. The last one goes out!" % m.marble_name)
+	elif place == 1:
 		_show_toast("%s wins in %.1fs! 10 second finish window open" % [m.marble_name, time])
 	elif first_mine:
-		_show_toast("Your marble finished %s%s" % [_ordinal(place), "" if pts > 0 else " (too late for points)"])
+		_show_toast("Your marble finished %s%s" % [ordinal(place), "" if pts > 0 else " (too late for points)"])
 
 
 func on_reset(m: Marble, reason: String) -> void:
@@ -626,7 +794,7 @@ func _show_toast(text: String) -> void:
 	_toast_time = 4.0
 
 
-static func _ordinal(n: int) -> String:
+static func ordinal(n: int) -> String:
 	var suffix := "th"
 	if n % 10 == 1 and n % 100 != 11:
 		suffix = "st"
@@ -644,25 +812,37 @@ func _process(delta: float) -> void:
 			_toast.visible = false
 	if _results.visible:
 		if race.next_countdown > 0.0:
-			_next_label.text = "Next race (seed %d) in %d..." % [race.config.track_seed + 1, ceili(race.next_countdown)]
+			var next := "Next race (seed %d)" % (race.config.track_seed + 1)
+			if race.knockout != null:
+				next = "Round %d" % race.knockout.round_number()
+			_next_label.text = "%s in %d..." % [next, ceili(race.next_countdown)]
 		else:
 			_next_label.text = ""
 		_stop_button.visible = race.next_countdown > 0.0
+	if _setup.visible and race.is_daily():
+		if race.config.daily_day == DailyRace.today():
+			_refresh_daily_note()
+		else:
+			race.back_to_setup()
 	_update_flip_icon(delta)
 	if not _clock.visible:
 		return
 	match race.state:
 		Race.State.COUNTDOWN:
 			_clock.text = str(ceili(race.countdown))
+			if race.knockout != null:
+				_clock.text = "Round %d of %d   %s" % [race.knockout.round_number(), race.knockout.rounds(), _clock.text]
 		Race.State.RACING:
-			if race.first_finish >= 0.0:
+			if race.knockout != null:
+				_clock.text = "%.1f   Round %d of %d" % [race.race_time, race.knockout.round_number(), race.knockout.rounds()]
+			elif race.first_finish >= 0.0:
 				_clock.text = "%.1f   Finish window %.1fs" % [race.race_time, maxf(0.0, race.first_finish + race.finish_window - race.race_time)]
 			else:
 				_clock.text = "%.1f" % race.race_time
 		_:
 			_clock.text = "%.1f" % race.display_time()
 			if race.next_countdown > 0.0 and not _results.visible:
-				_clock.text += "   Next race in %d" % ceili(race.next_countdown)
+				_clock.text += "   Next %s in %d" % ["round" if race.knockout != null else "race", ceili(race.next_countdown)]
 	_refresh -= delta
 	if _refresh <= 0.0:
 		_refresh = 0.25
@@ -673,9 +853,8 @@ func _process(delta: float) -> void:
 ## race.flipper_warning seconds of a flipper bay, or in one.
 func _update_flip_icon(delta: float) -> void:
 	var near := false
-	if race.config.pinball and race.flow != null and _clock.visible and race.state >= Race.State.COUNTDOWN \
-			and race.watched < race.marbles.size():
-		var m: Marble = race.marbles[race.watched]
+	var m := race.marble_of(race.watched)
+	if race.config.pinball and race.flow != null and _clock.visible and race.state >= Race.State.COUNTDOWN and m != null:
 		var t := race.flow.tracker_of(m)
 		var speed := maxf(m.linear_velocity.length(), 0.5)
 		for p: TrackPiece in race.builder.pieces:
@@ -853,6 +1032,7 @@ func _make_results() -> void:
 	v.add_child(_colours_box)
 	v.add_child(HSeparator.new())
 	var stats_center := CenterContainer.new()
+	_stats_box = stats_center
 	v.add_child(stats_center)
 	var stats := GridContainer.new()
 	stats.columns = END_STATS.size()
@@ -896,12 +1076,21 @@ func _make_results() -> void:
 	v.add_child(buttons)
 	_again_button = UiStyle.icon_button(Glyph.Kind.REPLAY, "Race this track again (R)", "Again", _race_again, true)
 	buttons.add_child(_again_button)
-	buttons.add_child(UiStyle.icon_button(Glyph.Kind.NEXT, "Next track (seed + 1)", "Next", func() -> void: race.next_race()))
-	buttons.add_child(UiStyle.icon_button(Glyph.Kind.DICE, "A random new track (N)", "Random", _random_race))
-	buttons.add_child(UiStyle.icon_button(Glyph.Kind.MARBLE, "Pick a different marble", "Marble", _change_marble))
+	_next_button = UiStyle.icon_button(Glyph.Kind.NEXT, "Next track (seed + 1), or the next knockout round", "Next", func() -> void: race.next_race())
+	_random_button = UiStyle.icon_button(Glyph.Kind.DICE, "A random new track (N)", "Random", _random_race)
+	_marble_button = UiStyle.icon_button(Glyph.Kind.MARBLE, "Pick a different marble", "Marble", _change_marble)
+	for b: Button in [_next_button, _random_button, _marble_button]:
+		buttons.add_child(b)
+	_skip_button = UiStyle.text_button("Skip to end", func() -> void: race.skip_to_end(), false, 18, 84.0)
+	_skip_button.tooltip_text = "Play the rest of the knockout out fast and see who wins"
+	buttons.add_child(_skip_button)
+	_copy_button = UiStyle.text_button("Copy result", func() -> void: _copy_daily(_copy_button), false, 18, 84.0)
+	_copy_button.tooltip_text = "Copy your Daily Race result to share"
+	buttons.add_child(_copy_button)
 	buttons.add_child(UiStyle.icon_button(Glyph.Kind.HOME, "Back to the title screen", "Title", func() -> void: race.go_to_title()))
 	var hint := UiStyle.label("R again   N random track   H hide this card   Esc setup", 13, UiStyle.INK_DIM)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hint = hint
 	hint.visible = not (OS.has_feature("mobile") or DisplayServer.is_touchscreen_available())
 	v.add_child(hint)
 
@@ -912,24 +1101,47 @@ func _stay_here() -> void:
 
 
 func _race_again() -> void:
-	race.stop_countdown()
-	race.start_race()
+	race.race_again()
 
 
 func _random_race() -> void:
-	race.stop_countdown()
-	race.config.track_seed = randi() % 1000000
-	race.start_race()
+	race.random_race()
 
 
 ## Setup page with the next seed ready, so the player can switch marble and carry on.
 func _change_marble() -> void:
 	race.stop_countdown()
+	if race.is_daily() or race.knockout != null:
+		race.back_to_setup()
+		return
 	race.config.track_seed += 1
 	show_setup()
 
 
+## Which end card buttons suit this race.
+func _update_end_buttons() -> void:
+	var knock := race.knockout != null
+	var mid := knock and not race.knockout.is_over()
+	_again_button.visible = not mid
+	_next_button.visible = mid or not (knock or race.is_daily())
+	_random_button.visible = not mid and not race.is_daily()
+	_marble_button.visible = not mid
+	_skip_button.visible = mid and race.is_knocked_out()
+	_watch_skip.visible = _skip_button.visible
+	_copy_button.visible = race.is_daily()
+	_copy_button.text = "Copy result"
+	var keys := "R again   N random track   H hide this card   Esc setup"
+	if mid:
+		keys = "H hide this card   Esc setup"
+	elif race.is_daily():
+		keys = "R again   H hide this card   Esc back"
+	_hint.text = keys
+
+
 func show_results(rows: Array) -> void:
+	_skip_cover.visible = false
+	_stats_box.visible = true
+	_update_end_buttons()
 	_stop_button.visible = race.next_countdown > 0.0
 	for pad in _flip_pads:
 		pad.visible = false
@@ -945,7 +1157,7 @@ func show_results(rows: Array) -> void:
 	if place == 1 and finished:
 		_end_title.text = "%s wins!" % mine.name
 	elif finished:
-		_end_title.text = "%s finished %s" % [mine.name, _ordinal(place)]
+		_end_title.text = "%s finished %s" % [mine.name, ordinal(place)]
 	else:
 		_end_title.text = "%s is still rolling" % mine.get("name", "")
 	_end_title.add_theme_color_override("font_color", c.lightened(0.35))
@@ -965,7 +1177,7 @@ func show_results(rows: Array) -> void:
 		var table := race.colour_table()
 		pts = int(race.colour_points().get(team, 0))
 		_end_title.text = ("Team %s wins!" % Marble.NAMES[team]) if rank == 1 else \
-				"Team %s %s of %d colours" % [Marble.NAMES[team], _ordinal(rank), table.size()]
+				"Team %s %s of %d colours" % [Marble.NAMES[team], ordinal(rank), table.size()]
 		for k in table.size():
 			var col: int = table[k].colour
 			var cell := HBoxContainer.new()
@@ -976,22 +1188,55 @@ func show_results(rows: Array) -> void:
 			cell.add_child(UiStyle.label("%d. %s %d" % [k + 1, Marble.NAMES[col], int(table[k].points)], 15,
 					UiStyle.ACCENT if col == team else UiStyle.INK))
 			_colours_box.add_child(cell)
+	if race.knockout != null:
+		_show_knockout_results(rows, mine)
+		return
 	_score_label.text = "Score +%d" % pts
+	_total_label.visible = true
 	_total_label.text = "Total %d after %d race%s" % [race.session_points, race.races_run, "" if race.races_run == 1 else "s"] + \
 			("   (too late for points)" if finished and pts == 0 and not by_colour else "")
+	if race.is_daily():
+		_end_sub.text = "Daily Race, %s   %s   Winner %s %.1fs" % [DailyRace.day_name(race.config.daily_day),
+				describe(race.config), winner.get("name", "-"), float(winner.get("time", 0.0))]
+		_total_label.text = "Today's counted result" if race.daily_counts else "Just for fun: today's result is already in"
 	_bet_label.text = _bet_season_text()
 	_bet_label.visible = _bet_label.text != ""
+	_fill_stats(mine)
+	_fill_table(rows, mine)
+	_show_card()
+
+
+## The player's marble's stats on the end card.
+func _fill_stats(mine: Dictionary) -> void:
+	var place: int = mine.get("place", 0)
 	var t: float = mine.get("time", -1.0)
 	_stat_values.time.text = ("%.1fs" % t) if t >= 0.0 else "-"
-	_stat_values.place.text = _ordinal(place) if place > 0 else "-"
+	_stat_values.place.text = ordinal(place) if place > 0 else "-"
 	_stat_values.top_speed.text = "%d km/h" % roundi(float(mine.get("max_speed", 0.0)) * 3.6)
 	_stat_values.overtakes.text = str(mine.get("overtakes", 0))
 	_stat_values.overtaken.text = str(mine.get("overtaken", 0))
 	_stat_values.spins.text = str(mine.get("spins", 0))
+
+
+func _clear_table(headings: Array) -> void:
 	for child in _results_grid.get_children():
 		child.queue_free()
-	for h: String in ["", "", "Marble", "Time", "Points", "Passed"]:
+	_results_grid.columns = headings.size()
+	for h: String in headings:
 		_results_grid.add_child(UiStyle.label(h, 13, UiStyle.INK_DIM))
+
+
+## A place, colour swatch and name: the start of every end card row.
+func _table_name(place: int, colour: Color, text: String, ink: Color) -> void:
+	_results_grid.add_child(UiStyle.label(ordinal(place), 16, ink))
+	var sw := _swatch(colour, 14)
+	sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_results_grid.add_child(sw)
+	_results_grid.add_child(UiStyle.label(text, 16, ink))
+
+
+func _fill_table(rows: Array, mine: Dictionary) -> void:
+	_clear_table(["", "", "Marble", "Time", "Points", "Passed"])
 	var shown: Array = rows
 	if rows.size() > COMPACT_ROWS + 1:
 		shown = rows.slice(0, COMPACT_ROWS)
@@ -1001,15 +1246,89 @@ func show_results(rows: Array) -> void:
 			shown.append(rows[COMPACT_ROWS])
 	for r: Dictionary in shown:
 		var col := UiStyle.ACCENT if r.player else UiStyle.INK
-		_results_grid.add_child(UiStyle.label(_ordinal(r.place), 16, col))
-		var sw := _swatch(r.color, 14)
-		sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		_results_grid.add_child(sw)
-		_results_grid.add_child(UiStyle.label(r.name + ("  (you)" if r.player else ""), 16, col))
+		_table_name(r.place, r.color, r.name + ("  (you)" if r.player else ""), col)
 		var rt: float = r.time
 		_results_grid.add_child(UiStyle.label(("%.1fs" % rt) if rt >= 0.0 else "rolling", 16, col))
 		_results_grid.add_child(UiStyle.label(str(r.points), 16, col))
 		_results_grid.add_child(UiStyle.label(str(r.overtakes), 16, col))
+
+
+## End card for a knockout round, or for the whole knockout once it's over.
+func _show_knockout_results(rows: Array, mine: Dictionary) -> void:
+	var k := race.knockout
+	var me := race.config.player_marble
+	var my_name := Marble.name_of(me)
+	var just_out: int = k.out[k.out.size() - 1]
+	var over := k.is_over()
+	var star := k.champion() if over else just_out
+	_card.add_theme_stylebox_override("panel", UiStyle.card_box(Marble.color_of(star)))
+	_end_title.add_theme_color_override("font_color", Marble.color_of(star).lightened(0.35))
+	_end_title.text = "%s wins the knockout!" % Marble.name_of(star) if over else "%s is out!" % Marble.name_of(star)
+	_end_sub.text = "Round %d of %d   Seed %d   First home %s %.1fs" % [k.out.size(), k.rounds(), race.config.track_seed,
+			rows[0].name, float(rows[0].time)]
+	if race.is_knocked_out():
+		_score_label.text = "%s finished %s" % [my_name, ordinal(k.place_of(me))]
+	else:
+		_score_label.text = "%s wins it all!" % my_name if over else "%s is through" % my_name
+	_total_label.text = "" if over else "%d marbles left" % k.alive.size()
+	_total_label.visible = not over
+	_bet_label.visible = false
+	_stats_box.visible = not mine.is_empty() and not over
+	_fill_stats(mine)
+	if over:
+		_clear_table(["", "", "Marble", "Went out"])
+		var order: Array[int] = k.alive.duplicate()
+		for j in range(k.out.size() - 1, -1, -1):
+			order.append(k.out[j])
+		for i in order:
+			var ink := UiStyle.ACCENT if i == me else UiStyle.INK
+			_table_name(k.place_of(i), Marble.color_of(i), Marble.name_of(i) + ("  (you)" if i == me else ""), ink)
+			var gone := k.out.find(i)
+			_results_grid.add_child(UiStyle.label("Round %d" % (gone + 1) if gone >= 0 else "Champion", 16, ink))
+	else:
+		_clear_table(["", "", "Marble", "Time", ""])
+		for r: Dictionary in rows:
+			var ink := UiStyle.ACCENT if r.player else UiStyle.INK
+			_table_name(r.place, r.color, r.name + ("  (you)" if r.player else ""), ink)
+			_results_grid.add_child(UiStyle.label("%.1fs" % r.time if float(r.time) >= 0.0 else "rolling", 16, ink))
+			_results_grid.add_child(UiStyle.label("Out" if r.index == just_out else "Through", 16, ink))
+	_show_card()
+
+
+## Cover shown while the rest of a knockout plays out fast.
+func _make_skip_cover() -> void:
+	_skip_cover = ColorRect.new()
+	(_skip_cover as ColorRect).color = Color(0.03, 0.035, 0.05)
+	_skip_cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_skip_cover.visible = false
+	add_child(_skip_cover)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_skip_cover.add_child(center)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 16)
+	center.add_child(v)
+	_skip_list = UiStyle.label("", 22)
+	for l: Label in [UiStyle.label("Racing to the end...", 32, UiStyle.ACCENT), _skip_list]:
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(l)
+	var leave := UiStyle.text_button("Leave the knockout", func() -> void: race.back_to_setup(), false, 18, 44.0)
+	leave.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	v.add_child(leave)
+
+
+## Shows the cover, with who is out so far and who is still in.
+func show_skipping() -> void:
+	var k := race.knockout
+	var lines := PackedStringArray()
+	for j in k.out.size():
+		lines.append("Round %d: %s is out" % [j + 1, Marble.name_of(k.out[j])])
+	lines.append("Still in: " + ", ".join(PackedStringArray(k.alive.map(func(i: int) -> String: return Marble.name_of(i)))))
+	_skip_list.text = "\n".join(lines)
+	_skip_cover.visible = true
+
+
+func _show_card() -> void:
 	_results.visible = true
 	_clock.visible = false
 	_again_button.grab_focus.call_deferred()

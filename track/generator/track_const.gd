@@ -49,20 +49,20 @@ static func base_grade() -> float:
 
 
 static func forward(heading: float) -> Vector3:
-	return Vector3(cos(heading), 0.0, sin(heading))
+	return Vector3(TrackMath.cos(heading), 0.0, TrackMath.sin(heading))
 
 
 static func right(heading: float) -> Vector3:
-	return Vector3(-sin(heading), 0.0, cos(heading))
+	return Vector3(-TrackMath.sin(heading), 0.0, TrackMath.cos(heading))
 
 
 ## Unit tangent for a horizontal heading and a downhill grade (radians, positive = down).
 static func tangent(heading: float, grade: float) -> Vector3:
-	return Vector3(cos(heading) * cos(grade), -sin(grade), sin(heading) * cos(grade))
+	return Vector3(TrackMath.cos(heading) * TrackMath.cos(grade), -TrackMath.sin(grade), TrackMath.sin(heading) * TrackMath.cos(grade))
 
 
 static func heading_of(t: Vector3) -> float:
-	return atan2(t.z, t.x)
+	return TrackMath.atan2(t.z, t.x)
 
 
 static func sstep(x: float) -> float:

@@ -96,6 +96,7 @@ func _ready() -> void:
 		_tags.append(tag)
 	if colour_only:
 		_refresh_looks()
+	GameSettings.changed.connect(_refresh_looks)
 
 
 ## Backs the camera off far enough that the whole row fits both the width and the height

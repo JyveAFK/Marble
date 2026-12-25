@@ -58,6 +58,10 @@ func _plan(full: bool) -> void:
 			_add_race("race_%dmin_seed%d" % [minutes, race_seed], race_seed, minutes)
 	# Race speed must not change the race.
 	_add_race("race_1min_seed1_speed2", 1, 1, ["--race_speed=2"], "race_1min_seed1")
+	# Nor must a race run before it, or the Daily Race wouldn't be the same for everyone.
+	_add_race("race_1min_seed2_after", 2, 1, ["--after=5"], "race_1min_seed2")
+	_add_race("daily_race", 1, 1, ["--daily=2026-12-25"])
+	_add_race("knockout", 5, 1, ["--knockout"])
 	_add_race("race_4_marbles", 1, 1, ["--half", "--fixed_lanes"])
 	for race_seed: int in [1, 2]:
 		_add_race("pinball_seed%d" % race_seed, race_seed, 3, ["--pinball", "--autoflip", "--max_resets=12"])
@@ -138,6 +142,8 @@ func _finish(job: Dictionary, secs: float, timed_out: bool) -> void:
 			note = line.get_slice(": ", 1).replace("generator ", "")
 		elif " marbles, physics frame " in line:
 			note += ", physics %s ms" % line.get_slice("physics frame ", 1).get_slice(" ", 0)
+		elif line.begins_with("Knockout winner: "):
+			note = line.to_lower()
 		elif line.begins_with("RESULT: "):
 			note += (", " if note != "" else "") + line.get_slice("(", 1).trim_suffix(")")
 		elif line.begins_with("seed ") and " | total " in line:

@@ -23,6 +23,8 @@ const MUSIC_DB := 0.0
 ## Music level while not racing (setup, results).
 const MUSIC_DUCKED_DB := -9.0
 
+## No impact sounds or cues while a knockout is skipped to its end.
+var muted := false
 var _pool: Array[AudioStreamPlayer3D] = []
 var _next := 0
 var _impact_budget := IMPACTS_PER_SECOND * 0.25
@@ -92,6 +94,8 @@ func _process(delta: float) -> void:
 
 
 func _on_impact(kind: String, strength: float, _other: Object, pos: Vector3) -> void:
+	if muted:
+		return
 	var sound: String = IMPACT_SOUNDS.get(kind, "thud")
 	var level := clampf(strength / float(IMPACT_FULL.get(kind, 3.0)), 0.06, 1.0)
 	# Over budget: drop it. Low on budget: only louder hits get through.
@@ -128,6 +132,8 @@ func results() -> void:
 
 
 func _play_cue(p: AudioStreamPlayer, sound: String, gain_db: float) -> void:
+	if muted:
+		return
 	var stream := SoundBank.pick(sound)
 	if stream == null:
 		return
