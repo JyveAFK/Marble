@@ -10,7 +10,7 @@ To find your way round the code, start with [CODEMAP.md](CODEMAP.md).
 
 ## Running it
 
-Open the folder in Godot 4.8 (last checked with 4.8 rc2) and press Play. The game opens
+Open the folder in Godot 4.8 (last checked with 4.8 stable) and press Play. The game opens
 on the **title screen** (`ui/title.tscn`): the marbles turning under the lights, with
 **Play**, **Options** and **Quit** (Quit is hidden on phones and the web).
 
