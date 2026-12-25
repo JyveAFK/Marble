@@ -430,6 +430,60 @@ func _init() -> void:
 	check(TrackFlow.PLACE_SPEED.size() == 8 and TrackFlow.PLACE_DRIFT.size() == 8 and TrackFlow.PLACE_DRIFT_STRAIGHT_ONLY.size() == 8,
 		"race-place speed and drift rules cover 8 places")
 
+	# TrackMath must agree with the built-in functions (closely; it is the exact bits that
+	# differ from system to system).
+	var math_err := 0.0
+	for i in range(-4000, 4001):
+		var x := float(i) * 0.0173
+		math_err = maxf(math_err, absf(TrackMath.sin(x) - sin(x)))
+		math_err = maxf(math_err, absf(TrackMath.cos(x) - cos(x)))
+		math_err = maxf(math_err, absf(TrackMath.atan(x) - atan(x)))
+		math_err = maxf(math_err, absf(TrackMath.atan2(x, 3.0 - x) - atan2(x, 3.0 - x)))
+		math_err = maxf(math_err, absf(TrackMath.exp(x * 0.1) / exp(x * 0.1) - 1.0))
+	check(math_err < 1e-11 and TrackMath.basis_y(0.7).is_equal_approx(Basis(Vector3.UP, 0.7)),
+		"TrackMath agrees with the built-in maths")
+
+	# Dead heats: whoever crossed first, then the lower number, whichever way round they're asked.
+	check(TrackFlow.finished_before(0.010, 5, 0.004, 2) and not TrackFlow.finished_before(0.004, 2, 0.010, 5)
+		and TrackFlow.finished_before(0.01, 2, 0.01, 5) and not TrackFlow.finished_before(0.01, 5, 0.01, 2),
+		"dead heats go to the marble that crossed first, then the lower number")
+
+	# Daily Race: a day always gives the same setup, days differ, and every track builds.
+	DailyRace.save_enabled = false
+	var daily_ok := true
+	var setups := {}
+	for i in 60:
+		var day := Time.get_date_string_from_unix_time(1798156800 + i * 86400)
+		var c := DailyRace.config_for(day)
+		var again := DailyRace.config_for(day, 3)
+		daily_ok = daily_ok and DailyRace.is_day(day) and c.track_seed == again.track_seed and c.length_minutes == again.length_minutes \
+			and c.marble_count == again.marble_count and c.time_of_day == again.time_of_day and c.colours_count == again.colours_count
+		setups["%d/%s/%d/%d" % [c.track_seed, c.length_minutes, c.marble_count, c.time_of_day]] = true
+		if i < 10:
+			var lay := TrackGenerator.generate(c)
+			daily_ok = daily_ok and lay.ok and TrackValidator.validate(lay).is_empty()
+	check(daily_ok and setups.size() == 60, "Daily Race: the same day gives the same setup, and 60 days all differ")
+	# Pinned, so an accidental change to how a day is turned into a race shows up.
+	var xmas := DailyRace.config_for("2026-12-25")
+	check(xmas.track_seed == 548560 and xmas.length_minutes == 3.0 and xmas.marble_count == 8 and xmas.time_of_day == Daylight.GOLDEN,
+		"Daily Race: 25 December 2026 is still the race it was")
+	var day_a := "2026-12-25"
+	var tries_ok := DailyRace.begin(day_a, 2) == 2 and DailyRace.begin(day_a, 5) == 2 and not DailyRace.is_done(day_a)
+	DailyRace.finish(day_a, "first")
+	DailyRace.finish(day_a, "second")
+	tries_ok = tries_ok and DailyRace.is_done(day_a) and DailyRace.record(day_a).text == "first" \
+		and DailyRace.begin(day_a, 5) == 5 and not DailyRace.is_done("2026-12-26") and DailyRace.begin("2026-12-26", 6) == 6
+	check(tries_ok and not DailyRace.is_day("2026-1-2") and not DailyRace.is_day("today"),
+		"Daily Race: the pick locks in, and only the first result counts")
+
+	# Knockout: one out a round, eight down to one.
+	var ko := Knockout.new()
+	for i: int in [3, 0, 7, 1, 2, 6, 4]:
+		ko.knock_out(i)
+	ko.knock_out(5)
+	check(ko.is_over() and ko.champion() == 5 and ko.place_of(5) == 1 and ko.place_of(4) == 2 and ko.place_of(3) == 8
+		and ko.rounds() == 7 and Knockout.new().champion() == -1, "knockout: seven rounds leave one winner")
+
 	print("RESULT: %s" % ("PASS" if failures == 0 else "FAIL (%d)" % failures))
 	quit(0 if failures == 0 else 1)
 

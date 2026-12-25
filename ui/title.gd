@@ -1,5 +1,5 @@
 extends Node3D
-## Title screen (M4): the game's name, Play, Options and Quit, and the eight marbles
+## Title screen (M4): the game's name, Play, Daily Race, Options and Quit, and the eight marbles
 ## turning along the bottom (click one to pick it). Play goes to the race setup.
 ##
 ## Command line (after --): race options (--seed, --length, --marble, --autostart,
@@ -7,7 +7,7 @@ extends Node3D
 ## screen and quits (--options with it shows the Options screen first).
 
 const RACE_SCENE := "res://race/race.tscn"
-const RACE_ARGS := ["seed", "length", "marble", "autostart", "report", "timescale"]
+const RACE_ARGS := ["seed", "length", "marble", "autostart", "report", "timescale", "daily", "knockout"]
 
 var _menu: VBoxContainer
 var _picker: MarblePicker
@@ -55,6 +55,8 @@ func _make_ui() -> void:
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_menu.add_child(sub)
 	var play := _menu_button("Play", _play, true)
+	var done := DailyRace.is_done(DailyRace.today())
+	_menu_button("Daily Race (done today)" if done else "Daily Race", _play_daily)
 	_menu_button("Options", _show_options)
 	if not (OS.has_feature("web") or OS.has_feature("mobile")):
 		_menu_button("Quit", func() -> void: get_tree().quit())
@@ -92,6 +94,11 @@ func _menu_button(text: String, cb: Callable, main := false) -> Button:
 
 func _play() -> void:
 	get_tree().change_scene_to_file(RACE_SCENE)
+
+
+func _play_daily() -> void:
+	GameSettings.open_daily = true
+	_play()
 
 
 func _show_options() -> void:

@@ -87,7 +87,7 @@ func add_piece(spec: PieceSpec, piece_index: int) -> void:
 func _add_path_sample(p: TrackPath, i: int, progress: float, piece_index: int, check_self: bool) -> void:
 	var pt := p.points[i]
 	var hw := p.half_widths[i]
-	var tilt := hw * absf(sin(p.banks[i]))
+	var tilt := hw * absf(TrackMath.sin(p.banks[i]))
 	add(pt.x, pt.z, pt.y - TrackConst.BODY_BELOW - tilt, pt.y + TrackConst.BODY_ABOVE + tilt,
 		hw + TrackConst.WALL_THICKNESS, progress, piece_index, check_self)
 

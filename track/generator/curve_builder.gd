@@ -83,8 +83,8 @@ static func build(kind: String, rng: RandomNumberGenerator, start: Vector3, head
 			var k0 := dev * PI / length
 			var bmax := deg_to_rad(rng.randf_range(10.0, 18.0))
 			var l := length
-			curv = func(s: float) -> float: return dir_sign * k0 * sin(TAU * s / l)
-			bank = func(s: float) -> float: return dir_sign * bmax * sin(TAU * s / l)
+			curv = func(s: float) -> float: return dir_sign * k0 * TrackMath.sin(TAU * s / l)
+			bank = func(s: float) -> float: return dir_sign * bmax * TrackMath.sin(TAU * s / l)
 			grade = grade_bump(length, rng.randf_range(base_deg, base_deg + 3.0), 0.3)
 			params = {"deviation_deg": rad_to_deg(dev)}
 		"banked_turn", "corkscrew", "spiral":
@@ -184,11 +184,11 @@ static func _add_ridges(spec: PieceSpec, curv: Callable, rng: RandomNumberGenera
 		return
 	# Ridges span `reach` across the floor from the inner wall; bumps are short pegs set in
 	# from the wall, staggered.
-	var piece_len := reach / cos(sweep) if style == "ridges" else 0.5
+	var piece_len := reach / TrackMath.cos(sweep) if style == "ridges" else 0.5
 	var items := []
 	var long_items := []
 	var long_spare := []
-	var long_len := (2.0 * hw - LONG_RIDGE_GAP) / cos(sweep)
+	var long_len := (2.0 * hw - LONG_RIDGE_GAP) / TrackMath.cos(sweep)
 	var row := 0
 	s = 1.5
 	while s < length - 1.5:
@@ -198,7 +198,7 @@ static func _add_ridges(spec: PieceSpec, curv: Callable, rng: RandomNumberGenera
 			var side := signf(k)
 			var up: Vector3 = f.up
 			var outward: Vector3 = -f.right * side
-			var d: Vector3 = (outward * cos(sweep) + f.tangent * sin(sweep)).normalized()
+			var d: Vector3 = (outward * TrackMath.cos(sweep) + f.tangent * TrackMath.sin(sweep)).normalized()
 			var wall: Vector3 = f.pos + f.right * side * hw - up * (radius - proud)
 			var center: Vector3
 			if style == "ridges":

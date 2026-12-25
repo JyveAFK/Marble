@@ -238,7 +238,7 @@ func _apply_angle() -> void:
 
 ## along: where on the arm it hits, 0 at the hinge to 1 at the tip.
 func _kick(rb: RigidBody3D, along: float) -> void:
-	if _time - float(_last.get(rb.get_instance_id(), -10.0)) < COOLDOWN:
+	if _time - float(_last.get(rb.get_instance_id(), -10.0)) < COOLDOWN - 0.001:
 		return
 	_last[rb.get_instance_id()] = _time
 	rb.linear_velocity = kick_direction() * kick_speed * lerpf(KICK_HINGE, KICK_TIP, along)

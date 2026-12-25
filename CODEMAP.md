@@ -24,9 +24,10 @@ comment that explains them in full.
 - `piece_spec.gd`: data for one piece. Its `parts` dictionaries are what `PieceBuilder` turns into geometry.
 - `track_path.gd`: a sampled centerline (points, tangents, bank, width), used by generator, meshes and `TrackFlow`.
 - `track_layout.gd`: the finished piece list, totals and checksum.
+- `track_math.gd`: sine, cosine and the like with the same bits on every system. Use it, not the built-in ones, for anything that shapes the track or its colliders.
 - `track_const.gd`: shared sizes, slopes, clearances and nominal speeds.
 - `sample_hash.gd`: spatial hash for overlap checks. `track_validator.gd`: independent checks on a finished layout.
-- `race_config.gd`: seed, length, marble, field size, scoring and pinball options, passed from the menus to the race.
+- `race_config.gd`: seed, length, marble, field size, scoring, pinball, Daily Race and knockout options, passed from the menus to the race.
 
 **`track/pieces/`**: turns specs into nodes.
 - `piece_builder.gd`: builds each part type, tags colliders with the `sfx` meta that picks impact sounds, merges meshes.
@@ -41,11 +42,13 @@ colours; `track_style.gd` is the optional look set in the inspector; `track.gdsh
 **`race/`**
 - `race.gd`: states (setup, building, countdown, racing, finished), inspector settings, command line, scoring, keys and `--report`.
 - `track_flow.gd`: speed assist, race-place rules, slipstream, funnel and route steering, stuck and off-track resets, standings, passing stats.
-- `race_hud.gd`: setup page, live standings, buttons, flipper pads and end card.
+- `race_hud.gd`: setup page, Daily Race card, knockout cards, live standings, buttons, flipper pads and end card.
 - `race_camera.gd`: chase camera, orbit and overview. `race_audio.gd`: impact sounds, cues and music.
+- `daily_race.gd`: turns a day into a race setup, and saves the day's one counted try in `user://daily.cfg`.
+- `knockout.gd`: who is still in and who is out. `Race` runs the rounds and `skip_to_end`.
 - `betting.gd`: coins, bets and seasons (off by default), saved in `user://wallet.cfg`.
 
-**`marbles/`**: `marble.gd` is the physics body, plus looks, names, stats, impact signal and shadow slots; `marble.gdshader` draws every marble.
+**`marbles/`**: `marble.gd` is the physics body, plus looks, names, stats, impact signal, shadow slots and materials (`MATERIALS`); `marble_look.gdshaderinc` draws every marble, through `marble.gdshader` or, for glass, `marble_glass.gdshader`.
 
 **`ui/`**
 - `title.gd`: title screen. `track_debug.gd`: track overview, using `camera/debug_camera.gd` (fly, ride, overview).
@@ -75,6 +78,7 @@ colours; `track_style.gd` is the optional look set in the inspector; `track.gdsh
 | Change the setup page, standings or end card | `race_hud.gd`, with shared looks in `ui_style.gd` |
 | Add a saved option | `game_settings.gd` (variable, `_ready`, `set_option`, `save`), then `options_menu.gd` |
 | Change pinball flippers | `flipper.gd`, `ObstacleBuilder._flipper_bay`, `Race.flip`, `flip_input.gd` |
-| Change marble looks or physics | `marble.gd`, `marble.gdshader` |
+| Change marble looks, materials or physics | `marble.gd`, `marble_look.gdshaderinc` |
+| Change what a day's race can be | `daily_race.gd` (`config_for`; changes every day's race) |
 | Add a check | `self_test.gd` for logic, `_plan` in `run_checks.gd` for a test race |
 | Add or swap a sound | `make_sounds.py`, `sound_bank.gd`, `race_audio.gd` |

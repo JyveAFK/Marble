@@ -69,8 +69,8 @@ func _compute_frames() -> void:
 		prev_r = r
 		var u := r.cross(t).normalized()
 		var b := banks[i]
-		_ups[i] = u * cos(b) + r * sin(b)
-		_rights[i] = r * cos(b) - u * sin(b)
+		_ups[i] = u * TrackMath.cos(b) + r * TrackMath.sin(b)
+		_rights[i] = r * TrackMath.cos(b) - u * TrackMath.sin(b)
 
 
 func right_at(i: int) -> Vector3:

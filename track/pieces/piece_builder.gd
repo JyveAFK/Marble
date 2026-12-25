@@ -316,7 +316,7 @@ static func _pinball(piece: Node3D, part: Dictionary) -> void:
 	for i in part.items.size():
 		var frame: Transform3D = part.items[i]
 		var yaw: float = part.yaws[i]
-		var xf := Transform3D(frame.basis * Basis(Vector3.UP, yaw), frame.origin + frame.basis.y.normalized() * (h * 0.5))
+		var xf := Transform3D(frame.basis * TrackMath.basis_y(yaw), frame.origin + frame.basis.y.normalized() * (h * 0.5))
 		var mi := MeshInstance3D.new()
 		mi.mesh = mesh
 		mi.transform = xf

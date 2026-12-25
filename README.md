@@ -12,7 +12,7 @@ To find your way round the code, start with [CODEMAP.md](CODEMAP.md).
 
 Open the folder in Godot 4.8 (last checked with 4.8 stable) and press Play. The game opens
 on the **title screen** (`ui/title.tscn`): the marbles turning under the lights, with
-**Play**, **Options** and **Quit** (Quit is hidden on phones and the web).
+**Play**, **Daily Race**, **Options** and **Quit** (Quit is hidden on phones and the web).
 
 **Options** (also on the race setup panel) sets Master, Music, Sound effects and
 Menu sounds volume with a mute each, graphics quality (Low, Medium, High),
@@ -26,7 +26,7 @@ distance, drag speed and invert, the time of day, and pack pacing. Everything sa
 
 - The seed starts as the time the game was launched (HHMMSS, e.g. 151403), then
   carries on from the last race. Type another (or press the dice for a random one), pick a route (Very short,
-  Short, Medium or Long: about 1, 3, 5 or 10 minutes), a **Mode** (race or Pinball) and
+  Short, Medium or Long: about 1, 3, 5 or 10 minutes), a **Mode** (race, Pinball or Knockout), what the marbles are made of, and
   how many **Marbles** race (4, 8, 16 or 32), click your marble (they turn in 3D;
   arrow keys work too) and press **Start race**. The
   marble you pick is remembered (also from the title screen).
@@ -108,8 +108,8 @@ for checking each export target runs rendering and physics.
 | `track/pieces/` | `TrackPiece` (the piece contract), `PieceBuilder` (spec to nodes), `ChannelMesh` (channel sweep and funnel mesh), `RouteSwitch` (toggle and sweep switch logic), `PinballKicker` (bumpers and kickers), `Flipper`. |
 | `track/` | `TrackBuilder` (builds a layout a few pieces per frame), `TrackMaterials` (plastic palette), `TrackStyle` (optional looks), `track.gdshader`. |
 | `camera/` | `DebugCamera` (fly, ride, overview). |
-| `race/` | Race screen (`race.tscn`): `Race` (race flow, finish window, points), `TrackFlow` (hidden assist forces, progress, checkpoint resets), `RaceCamera`, `RaceHud`, `RaceAudio`, `Betting` (bets and seasons). |
-| `marbles/` | `Marble`: the RigidBody3D marble (they roll the same and differ in look), `marble.gdshader`: the one shared marble shader. |
+| `race/` | Race screen (`race.tscn`): `Race` (race flow, finish window, points), `TrackFlow` (hidden assist forces, progress, checkpoint resets), `RaceCamera`, `RaceHud`, `RaceAudio`, `DailyRace`, `Knockout`, `Betting` (bets and seasons). |
+| `marbles/` | `Marble`: the RigidBody3D marble (they roll the same and differ in look), `marble_look.gdshaderinc`: how they're all drawn. |
 | `settings/` | `GameSettings` autoload (graphics, camera and race options). |
 | `world/` | Shared environment, sky shader and `Daylight` (time of day). |
 | `ui/` | Title screen, `MarblePicker`, `OptionsMenu`, track overview screen, flipper input and pads, `DebugOverlay` autoload (FPS, physics time, seed). |
@@ -230,6 +230,38 @@ rules, so races stay chaotic:
 | 7 | Purple | 3 | 3 | 3 | 3 |
 | 8 | Pink | 5 | 3 | 2 | 2 |
 
+## Daily Race
+
+**Daily Race** on the title screen is one race a day, the same for everyone. The day (it
+changes at midnight UTC) seeds the track, route length, number of marbles, scoring, start
+lanes and time of day (`DailyRace.config_for`). You only pick a marble. Player settings that
+would change the race, such as pack pacing, are ignored.
+
+- You get one counted try a day. Starting locks your pick in; if you leave before the end,
+  the same marble can race again and it still counts, because it runs exactly the same.
+- After that you can race the day again with any marble, just for fun.
+- **Copy result** puts the counted result on the clipboard to share.
+- It's saved in `user://daily.cfg`, and stays out of session totals, bets and seasons.
+- `--daily` opens today's, `--daily=2026-12-25` any other day's.
+
+**Who gets the same finishing order.** The setup is the same everywhere. The rolling also
+matches exactly between Windows, Linux and web builds, so any browser agrees with any PC,
+phone browsers included. Builds for ARM processors (the Android app, Macs with Apple chips)
+round the physics differently, so their finishing order can differ. Three things keep the rest in
+step: `TrackMath` replaces the maths functions that vary between systems, every race gets a
+new physics world (used ones make the same race run differently), and dead heats have a
+fixed order. Everyone also needs the same version of the game.
+
+## Knockout mode
+
+Pick **Mode: Knockout** on the setup page (`--knockout`). Eight marbles race a new Very
+short track each round (the seed goes up by one), and the last one goes out until one is
+left. A round ends when only one marble is still rolling, or 30 seconds after the first
+is home, when the one furthest back goes out.
+
+Once yours is out the camera follows the leader. **Skip to end** plays the remaining rounds
+out fast behind a cover, really racing them, and shows who won. No points, bets or seasons.
+
 ## Pinball mode
 
 Pick **Mode: Pinball** on the setup page (or run with `--pinball`). You still pick a
@@ -291,11 +323,17 @@ time), Morning, Midday, Golden hour, Night, or Black (the old black sky). Pick i
 
 ## Marble looks
 
-Every marble is drawn by one shader, `marbles/marble.gdshader`, with its own
+**Marbles made of** on the setup page changes every marble at once: Classic, Glass (see-through,
+with a ribbon of colour inside), Steel (coloured, with bare brushed metal), Wood (stained,
+with grain) or Radioactive (glows in its own colour). Looks only, and saved. Colours,
+patterns and numbers stay. `--material=N` (0-4) sets it for one run.
+
+Every marble is drawn by one shader, `marbles/marble_look.gdshaderinc` (used by
+`marble.gdshader`, and by `marble_glass.gdshader` for the see-through one), with its own
 material settings: colour, number (pool-ball style, in a white spot on two
 sides), pattern (solid, striped, or banded with a thin white band and white
 poles) and finish (glossy, matte or metallic). Metal gets a soft fake studio
-reflection. The eight looks are in `Marble.LOOKS`:
+reflection. The eight Classic looks are in `Marble.LOOKS`:
 
 | # | Marble | Pattern | Finish |
 | --- | --- | --- | --- |
@@ -395,8 +433,9 @@ log for every check next to it):
 - the self test (`tools/self_test.gd`) passes;
 - 25 seeds of each race length give valid tracks;
 - timed test races at 1 and 3 minutes, with 4, 8 and 32 marbles and in Pinball mode:
-  every marble finishes with few resets, and a race at double `race_speed` gives exactly
-  the same result.
+  every marble finishes with few resets, and a race at double `race_speed`, or run after
+  another race, gives exactly the same result;
+- a Daily Race and a whole knockout run to the end.
 
 Add `--full` for 200 seeds per length, 5 and 10 minute races, pack pacing and more. It
 all runs headless, so it can't catch shader errors or anything that only looks wrong.

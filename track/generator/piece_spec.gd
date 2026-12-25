@@ -102,7 +102,7 @@ func apply_transform(xf: Transform3D, heading_delta: float) -> void:
 
 ## Places a locally built spec at a world connector.
 func place(at: Vector3, heading: float) -> void:
-	apply_transform(Transform3D(Basis(Vector3.UP, -heading), at), heading)
+	apply_transform(Transform3D(TrackMath.basis_y(-heading), at), heading)
 
 
 func translate(offset: Vector3) -> void:

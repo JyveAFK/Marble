@@ -19,13 +19,13 @@ static func profile(hw: float, left_wall: bool, right_wall: bool, arc_segments: 
 		pts.append(Vector2(-hw, h))
 		for i in arc_segments + 1:
 			var a := PI + (PI * 0.5) * float(i) / float(arc_segments)
-			pts.append(Vector2(-hw + rc + cos(a) * rc, rc + sin(a) * rc))
+			pts.append(Vector2(-hw + rc + TrackMath.cos(a) * rc, rc + TrackMath.sin(a) * rc))
 	else:
 		pts.append(Vector2(-hw, 0.0))
 	if right_wall:
 		for i in arc_segments + 1:
 			var a := PI * 1.5 + (PI * 0.5) * float(i) / float(arc_segments)
-			pts.append(Vector2(hw - rc + cos(a) * rc, rc + sin(a) * rc))
+			pts.append(Vector2(hw - rc + TrackMath.cos(a) * rc, rc + TrackMath.sin(a) * rc))
 		pts.append(Vector2(hw, h))
 		pts.append(Vector2(hw + t, h))
 		pts.append(Vector2(hw + t, -ft))
@@ -194,8 +194,8 @@ static func funnel(part: Dictionary) -> Dictionary:
 	for s in segs:
 		var a0 := TAU * float(s) / float(segs)
 		var a1 := TAU * float(s + 1) / float(segs)
-		var d0 := Vector3(cos(a0), 0, sin(a0))
-		var d1 := Vector3(cos(a1), 0, sin(a1))
+		var d0 := Vector3(TrackMath.cos(a0), 0, TrackMath.sin(a0))
+		var d1 := Vector3(TrackMath.cos(a1), 0, TrackMath.sin(a1))
 		for i in radii.size() - 1:
 			var ra := radii[i]
 			var rb := radii[i + 1]
@@ -246,11 +246,11 @@ static func funnel(part: Dictionary) -> Dictionary:
 		a_end = a_start + TAU
 	var wsegs := maxi(8, ceili((a_end - a_start) / (TAU / float(segs))))
 	var ring_pt := func(a: float, r: float, y: float) -> Vector3:
-		return Vector3(c.x + cos(a) * r, y, c.z + sin(a) * r)
+		return Vector3(c.x + TrackMath.cos(a) * r, y, c.z + TrackMath.sin(a) * r)
 	for s in wsegs:
 		var a0 := lerpf(a_start, a_end, float(s) / float(wsegs))
 		var a1 := lerpf(a_start, a_end, float(s + 1) / float(wsegs))
-		var d0 := Vector3(cos(a0), 0, sin(a0))
+		var d0 := Vector3(TrackMath.cos(a0), 0, TrackMath.sin(a0))
 		for off in [0.0, TrackConst.WALL_THICKNESS]:
 			var r: float = rim + off
 			var p00: Vector3 = ring_pt.call(a0, r, lo)
@@ -268,7 +268,7 @@ static func funnel(part: Dictionary) -> Dictionary:
 	if not dropped:
 		# Close both wall ends.
 		for a in [a_start, a_end]:
-			var tn := Vector3(-sin(a), 0, cos(a))
+			var tn := Vector3(-TrackMath.sin(a), 0, TrackMath.cos(a))
 			var q0: Vector3 = ring_pt.call(a, rim, lo)
 			var q1: Vector3 = ring_pt.call(a, rim + TrackConst.WALL_THICKNESS, lo)
 			var q2: Vector3 = ring_pt.call(a, rim, top)
