@@ -71,7 +71,7 @@ HUD and passing stats stay live, slipstream stays per tick).
 on the `Race` node to force it on, or `--pacing`): marbles are pushed up to each piece's
 set speed and braked above it, which keeps the pack together and the winner near the
 route's time. Off, gravity sets the speed: stalling marbles still get a push, speed is
-capped at `free_speed_cap` (1.8) x the set speed, and the race-place speed rules and
+capped at `free_speed_cap` (4.0) x the set speed, and the race-place speed rules and
 slipstream become a small push or drag along the track.
 
 **Track style (inspector only for now).** Select the `Track` node in
@@ -168,7 +168,8 @@ always join cleanly. Times come from a nominal speed per piece type
   wide. 90% of the other turning curves get 1 to 3 inner bumps.
 - **Peg boards** come standard, long, wide or long and wide, with one round
   bumper against each side wall (staggered, one higher up than the other) that
-  kicks marbles back in towards the middle; **diverter boards** hold 1 to 5 diverters.
+  kicks marbles back in towards the middle (pegs close to a bumper are left out, so
+  marbles can't wedge between them); **diverter boards** hold 1 to 5 diverters.
 - **Funnel**: marbles enter tangentially, spiral down a cone (the centerline is
   a constant-grade log spiral), drop through the centre hole into a catch
   chute below and leave in a seeded direction.
@@ -235,7 +236,8 @@ rules, so races stay chaotic:
 **Daily Race** on the title screen is one race a day, the same for everyone. The day (it
 changes at midnight UTC) seeds the track, route length, number of marbles, scoring, start
 lanes and time of day (`DailyRace.config_for`). You only pick a marble. Player settings that
-would change the race, such as pack pacing, are ignored.
+would change the race, such as pack pacing, are ignored, and so are inspector changes to the
+`Race` node (`Race.STANDARD` holds the values it always uses).
 
 - You get one counted try a day. Starting locks your pick in; if you leave before the end,
   the same marble can race again and it still counts, because it runs exactly the same.
@@ -250,7 +252,9 @@ phone browsers included. Builds for ARM processors (the Android app, Macs with A
 round the physics differently, so their finishing order can differ. Three things keep the rest in
 step: `TrackMath` replaces the maths functions that vary between systems, every race gets a
 new physics world (used ones make the same race run differently), and dead heats have a
-fixed order. Everyone also needs the same version of the game.
+fixed order. Everyone also needs the same version of the game. Other races match too if the
+`Race` node's inspector settings are the same, except Pinball mode: its flippers still use
+each system's own maths.
 
 ## Knockout mode
 

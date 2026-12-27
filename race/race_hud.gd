@@ -836,7 +836,7 @@ func _process(delta: float) -> void:
 			if race.knockout != null:
 				_clock.text = "%.1f   Round %d of %d" % [race.race_time, race.knockout.round_number(), race.knockout.rounds()]
 			elif race.first_finish >= 0.0:
-				_clock.text = "%.1f   Finish window %.1fs" % [race.race_time, maxf(0.0, race.first_finish + race.finish_window - race.race_time)]
+				_clock.text = "%.1f   Finish window %.1fs" % [race.race_time, maxf(0.0, race.first_finish + race.score_window() - race.race_time)]
 			else:
 				_clock.text = "%.1f" % race.race_time
 		_:

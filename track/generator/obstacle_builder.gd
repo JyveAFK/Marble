@@ -21,9 +21,11 @@ const HW := TrackConst.CHANNEL_HALF_WIDTH
 ## Distance from a board wall to the nearest peg centre: wide enough for a marble to roll
 ## through past the wall's rounded corner.
 const PEG_WALL_GAP := 0.95
-## Peg boards: a round bumper on each side wall (radius), and pegs kept this far clear of it.
+## Peg boards: a round bumper on each side wall (radius), and peg centres kept this far
+## clear of it: over two marbles wide, or two side by side wedge between peg and bumper.
+const PEG_RADIUS := 0.09
 const PEG_BUMPER_RADIUS := 0.32
-const PEG_BUMPER_CLEAR := 0.62
+const PEG_BUMPER_CLEAR := PEG_RADIUS + TrackConst.MARBLE_RADIUS * 4.0 + 0.05
 ## Diverter boards: the side wall is raised by this much, over this length, where each
 ## diverter meets it.
 const DIVERTER_WALL_RAISE := 0.35
@@ -179,7 +181,7 @@ static func _board(kind: String, rng: RandomNumberGenerator) -> PieceSpec:
 				lat += dx
 			row += 1
 			s += dy
-		spec.parts.append({"type": "pegs", "items": items, "radius": 0.09, "height": 0.5, "color": "peg"})
+		spec.parts.append({"type": "pegs", "items": items, "radius": PEG_RADIUS, "height": 0.5, "color": "peg"})
 		spec.parts.append({"type": "pinball", "style": "bumpers", "items": bumpers, "yaws": [0.0, 0.0],
 			"radius": PEG_BUMPER_RADIUS, "height": 0.45, "bar": Vector3.ONE, "color": "bumper"})
 		spec.params = {"variant": variant, "half_width": bh, "board_len": lb, "pegs": items.size(), "spacing": dx}
@@ -477,7 +479,7 @@ static func _split_chamber(rng: RandomNumberGenerator) -> PieceSpec:
 	for pg in pegs:
 		var f := spec.path.sample(float(pg[0]))
 		items.append([(f.pos as Vector3) + (f.right as Vector3) * float(pg[1]), f.up])
-	spec.parts.append({"type": "pegs", "items": items, "radius": 0.09, "height": 0.5, "color": "peg"})
+	spec.parts.append({"type": "pegs", "items": items, "radius": PEG_RADIUS, "height": 0.5, "color": "peg"})
 	# Island: a box with a round post at each end.
 	var a := s_isl + r_isl
 	var b := s_end - r_isl

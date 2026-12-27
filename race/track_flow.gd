@@ -164,7 +164,7 @@ var rule_interval := 1.0
 ## free_speed_cap x nominal (so they don't fly off), and the race-place speed rules and
 ## slipstream become a small push or drag along the track (FREE_PLACE_ACCEL).
 var pacing := true
-var free_speed_cap := 1.8
+var free_speed_cap := 4.0
 var _next_rule_time := -1.0
 const OVERTAKE_MARGIN := 0.5
 ## Without pack pacing: below this fraction of the nominal speed a marble is pushed (so it

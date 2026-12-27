@@ -26,6 +26,7 @@ extends Node3D
 ## --fixed_lanes (marble i in start slot i)
 ## --names=A,B,... custom marble names (as Race.marble_names; blank keeps the colour)
 ## --pinball (Pinball mode), --pads (show the touch flipper pads on any screen),
+## --tweaked (odd inspector settings, for the checks: the Daily Race must ignore them),
 ## --race_speed=N (Race.race_speed)
 ## --daily or --daily=YYYY-MM-DD (that day's Daily Race; with --report it isn't counted),
 ## --knockout (with --report, every round is played out fast and printed)
@@ -39,10 +40,18 @@ signal race_done(report: Dictionary)
 
 enum State { SETUP, BUILDING, COUNTDOWN, RACING, FINISHED }
 
+## The game's own values for the settings below that decide how a race runs or scores. The
+## Daily Race always uses these, whatever the inspector says, so it is the same for everyone
+## (see _setting). Changing one changes every day's race.
+const STANDARD := {
+	"finish_window": 10.0, "countdown_time": 3.0, "place_rules_interval": 1.0,
+	"pack_pacing": false, "free_speed_cap": 4.0,
+}
+
 ## Seconds after the first marble crosses the line in which marbles still score.
-@export var finish_window := 10.0
+@export var finish_window: float = STANDARD.finish_window
 ## Start countdown, seconds.
-@export var countdown_time := 3.0
+@export var countdown_time: float = STANDARD.countdown_time
 ## Placeholder points for places 1-8 inside the finish window.
 const POINTS := [10, 8, 6, 5, 4, 3, 2, 1]
 ## Field sizes on the setup page's "Marbles" option.
@@ -59,15 +68,15 @@ const REPORT_TAIL := 120.0
 ## How often (seconds) the race-place rules (TrackFlow.PLACE_*: who runs faster, slower
 ## or drifts) re-check each marble's place, so two marbles side by side don't swap rules
 ## every tick. The standings on screen stay live.
-@export var place_rules_interval := 1.0
+@export var place_rules_interval: float = STANDARD.place_rules_interval
 ## Keeps the pack together and the winner near the route's target time: marbles are
 ## pushed up to each piece's set speed and braked above it. Off (default): they roll at
 ## whatever speed gravity gives them (place rules still nudge them; see TrackFlow.pacing).
 ## The player switches it on the Options screen (GameSettings.pack_pacing); ticking it here
 ## forces it on whatever the Options say.
-@export var pack_pacing := false
+@export var pack_pacing: bool = STANDARD.pack_pacing
 ## With pack_pacing off: marbles are braked above this many times a piece's set speed.
-@export_range(1.0, 4.0, 0.05) var free_speed_cap := 1.8
+@export_range(1.0, 4.0, 0.05) var free_speed_cap: float = STANDARD.free_speed_cap
 ## Marble stats (Marble.STATS: speed, acceleration, weight, bounce). Off: all eight marbles
 ## are exactly the same and the setup page hides the stat pips.
 @export var use_marble_stats := false
@@ -223,6 +232,13 @@ func _ready() -> void:
 		seasons_enabled = true
 	if _cli.has("pacing"):
 		pack_pacing = true
+	if _cli.has("tweaked"):
+		# As if someone had changed these in the inspector; the Daily Race must not notice.
+		finish_window = 4.0
+		countdown_time = 1.0
+		place_rules_interval = 0.3
+		pack_pacing = true
+		free_speed_cap = 1.5
 	if _cli.has("pinball"):
 		config.pinball = true
 	if _cli.has("pads"):
@@ -363,16 +379,16 @@ func start_race() -> void:
 		return
 	_spawn_marbles()
 	flow = TrackFlow.new(builder.pieces, marbles, config.track_seed)
-	flow.rule_interval = place_rules_interval
-	flow.pacing = pack_pacing or (GameSettings.pack_pacing and not report_mode and not is_daily())
-	flow.free_speed_cap = free_speed_cap
+	flow.rule_interval = _setting("place_rules_interval")
+	flow.pacing = _setting("pack_pacing") or (GameSettings.pack_pacing and not report_mode and not is_daily())
+	flow.free_speed_cap = _setting("free_speed_cap")
 	flow.marble_reset.connect(_on_marble_reset)
 	audio.attach(marbles, builder.pieces)
 	cam.setup(flow, layout.bounds())
 	_watch(my_marble())
 	var finish: TrackPiece = builder.pieces[builder.pieces.size() - 1]
 	(finish.get_node("FinishLine") as Area3D).body_entered.connect(_on_finish_line)
-	countdown = countdown_time
+	countdown = _setting("countdown_time")
 	state = State.COUNTDOWN
 	audio.music_ducked()
 	audio.countdown_tick()
@@ -442,7 +458,7 @@ func _physics_process(delta: float) -> void:
 			race_time += delta
 			flow.update(delta, true)
 			if state == State.RACING:
-				var window := KNOCKOUT_WINDOW if knockout != null else finish_window
+				var window := KNOCKOUT_WINDOW if knockout != null else score_window()
 				var window_over := first_finish >= 0.0 and race_time >= first_finish + window
 				if knockout != null and finish_order.size() >= marbles.size() - 1:
 					window_over = true
@@ -450,7 +466,7 @@ func _physics_process(delta: float) -> void:
 				if window_over or timed_out:
 					_end_race()
 			elif report_mode and knockout == null:
-				var tail_over := race_time > maxf(first_finish, 0.0) + finish_window + REPORT_TAIL
+				var tail_over := race_time > maxf(first_finish, 0.0) + score_window() + REPORT_TAIL
 				if finish_order.size() == marbles.size() or tail_over:
 					_finish_report()
 	if _cli.has("shot") and not _cli.has("shot_results") and not _shot_done and state >= State.RACING and race_time >= float(_cli.get("shot_at", "5")):
@@ -566,7 +582,7 @@ func _place_finisher(m: Marble) -> void:
 	finish_times[m.index] = race_time
 	if first_finish < 0.0:
 		first_finish = race_time
-	var in_window := race_time <= first_finish + finish_window
+	var in_window := race_time <= first_finish + score_window()
 	var place := finish_order.size()
 	if knockout != null:
 		points[m.index] = 0
@@ -628,6 +644,16 @@ func _end_race() -> void:
 
 func is_daily() -> bool:
 	return config.daily_day != ""
+
+
+## One of the STANDARD settings: the inspector's value, or the game's own in the Daily Race.
+func _setting(key: String) -> Variant:
+	return STANDARD[key] if is_daily() else get(key)
+
+
+## Seconds after the first finisher in which marbles still score, for this race.
+func score_window() -> float:
+	return _setting("finish_window")
 
 
 ## Sets up a day's Daily Race (the setup page then shows it).
