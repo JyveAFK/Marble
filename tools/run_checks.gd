@@ -61,6 +61,8 @@ func _plan(full: bool) -> void:
 	# Nor must a race run before it, or the Daily Race wouldn't be the same for everyone.
 	_add_race("race_1min_seed2_after", 2, 1, ["--after=5"], "race_1min_seed2")
 	_add_race("daily_race", 1, 1, ["--daily=2026-12-25"])
+	# Nor may changed inspector settings.
+	_add_race("daily_race_tweaked", 1, 1, ["--daily=2026-12-25", "--tweaked"], "daily_race")
 	_add_race("knockout", 5, 1, ["--knockout"])
 	_add_race("race_4_marbles", 1, 1, ["--half", "--fixed_lanes"])
 	for race_seed: int in [1, 2]:

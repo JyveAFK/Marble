@@ -276,6 +276,7 @@ func _init() -> void:
 
 	# Peg boards get one round bumper against each side wall, at different heights.
 	var peg_ok := true
+	var min_gap := INF
 	for i in 20:
 		var spec := ObstacleBuilder.build("peg_board", rng)
 		var bumps: Array = []
@@ -294,7 +295,14 @@ func _init() -> void:
 		var lb := (bb.origin - spec.path.xform_at(sb).origin).dot(spec.path.xform_at(sb).basis.z)
 		if la * lb >= 0.0 or absf(sa - sb) < 1.0:
 			peg_ok = false
+		for part in spec.parts:
+			if part.type != "pegs":
+				continue
+			for item: Array in part.items:
+				for b: Transform3D in bumps:
+					min_gap = minf(min_gap, b.origin.distance_to(item[0]) - ObstacleBuilder.PEG_BUMPER_RADIUS - float(part.radius))
 	check(peg_ok, "peg boards have a staggered bumper on each side wall")
+	check(is_finite(min_gap) and min_gap > TrackConst.MARBLE_RADIUS * 4.0, "two marbles fit between a peg and a side bumper (%.2f m)" % min_gap)
 
 	# Merging leaves at most one plain mesh per material in a piece.
 	var merged_ok := true
